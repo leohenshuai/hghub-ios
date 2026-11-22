@@ -6,6 +6,8 @@ import { useHost } from "./HostContext";
 import { checkAll, readChecks, saveChecks, type CheckResult, type Progress } from "./sourceCheck";
 
 type Ev = { at: number; kind: "call" | "event" | "media"; plugin: string; name?: string; version?: string; method?: string; ms?: number; ok?: boolean; code?: string; message?: string; level?: string; params?: Record<string, unknown>; warnings?: number; status?: number; contentType?: string; range?: string };
+/** 插件自己 hg.log 写的行 + 宿主校验时的 warn/error。宿主侧每分钟最多收 240 行，超出会丢并在末尾追加一条 dropped。 */
+type LogLine = { at: number; level: string; text: string; requestId?: string; dropped?: number };
 type MethodStat = { method: string; calls: number; errors: number; avgMs: number; maxMs: number; setupMs?: number };
 type Sum = { plugin: string; name: string; version?: string; calls: number; errors: number; faults: number; playFailures?: number; plays?: number; avgMs: number; maxMs: number; maxSiteMs?: number; lastAt: number; codes: Record<string, number>; lastError?: { at: number; code: string; message: string; method: string }; methods: MethodStat[] };
 type State = { plugin: string; name: string; version: string; enabled: boolean; running: boolean; error?: { code: string; message: string } | null; fault?: string | null };
@@ -42,10 +44,10 @@ const mergedHealth = (s?: Sum, st?: State, c?: CheckResult) => {
 const toneColor: Record<string, string> = { ok: "#3ecf8e", warn: "#f5a623", bad: "#ff5f56", idle: "#7a7a85" };
 
 /** 诊断中心：汇总所有源的调用情况，出问题时一眼看到哪个源、哪个方法、什么错误，并可一键复制报告。 */
-export default function DiagnosticsPage({ onBack }: { onBack: () => void }) {
+export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => void; focusId?: string }) {
   const request = usePluginRequests();
   const [report, setReport] = useState<Report | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const [focus, setFocus] = useState<string | null>(null), [onlyErrors, setOnlyErrors] = useState(false), [copied, setCopied] = useState("");
+  const [focus, setFocus] = useState<string | null>(focusId || null), [onlyErrors, setOnlyErrors] = useState(false), [copied, setCopied] = useState("");
   const host = useHost();
   // 体检：用本机网络真实跑一遍每个源（列表→详情→解析→拉视频流），结论与实际观看一致
   const [checks, setChecks] = useState<CheckResult[] | null>(() => readChecks()?.results || null), [progress, setProgress] = useState<Progress | null>(null);
@@ -63,7 +65,15 @@ export default function DiagnosticsPage({ onBack }: { onBack: () => void }) {
     setBusy(true); setError("");
     try { setReport(await request<Report>("diagnostics", { limit: 800 })); } catch (e) { setError(pluginError(e)); } finally { setBusy(false); }
   };
+  const [pluginLogs, setPluginLogs] = useState<Record<string, LogLine[]>>({}), [logLevel, setLogLevel] = useState<"all" | "warn" | "error">("all");
+  const loadLogs = async (id: string) => {
+    try { const l = await request<LogLine[]>("logs", { id }); setPluginLogs(old => ({ ...old, [id]: Array.isArray(l) ? l : [] })); } catch { /* 该源没加载时没有日志，忽略 */ }
+  };
   useEffect(() => { void load(); const t = setInterval(() => void load(), 5000); return () => clearInterval(t); }, []);
+  useEffect(() => { if (!focus) return; void loadLogs(focus); const t = setInterval(() => void loadLogs(focus), 5000); return () => clearInterval(t); }, [focus]);
+  /* 从插件页跳进来时，把对应卡片滚到可见位置 */
+  const focusRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (focusId && report) focusRef.current?.scrollIntoView({ block: "start" }); }, [focusId, !!report]);
 
   const checkOf = useMemo(() => new Map((checks || []).map(c => [c.id, c])), [checks]);
   const rows = useMemo(() => {
@@ -98,6 +108,12 @@ export default function DiagnosticsPage({ onBack }: { onBack: () => void }) {
       }
       // kind 有三种：call（插件调用）、media（播放器的 Range 请求与宿主的回应）、event（运行时/插件日志）。
       // media 事件没有 method 之外的 code 保障、也没有 level，旧写法把它当 call 打印出「undefined 调用已取消」。
+      const pl = (pluginLogs[st.plugin] || []).filter(l => !l.dropped).slice(-20);
+      const lost = (pluginLogs[st.plugin] || []).find(l => l.dropped)?.dropped || 0;
+      if (pl.length || lost) {
+        lines.push(`插件日志（最近 ${pl.length} 行${lost ? `，宿主因速率限制已丢弃 ${lost} 行` : ""}）：`);
+        for (const l of pl) lines.push(`  [${time(l.at)}] ${l.level} ${l.text}`);
+      }
       const ev = report.events.filter(e => e.plugin === st.plugin && (e.ok === false || e.level)).slice(0, 15);
       for (const e of ev) lines.push(`  [${time(e.at)}] ${
         e.kind === "call" ? `${e.method} ${e.ms}ms ${e.code} ${e.message}${e.params ? " " + JSON.stringify(e.params) : ""}`
@@ -145,7 +161,7 @@ export default function DiagnosticsPage({ onBack }: { onBack: () => void }) {
 
       {rows.map(({ st, s }) => {
         const chk = checkOf.get(st.plugin), h = mergedHealth(s, st, chk), open = focus === st.plugin;
-        return <div key={st.plugin} className="rounded-(--r-sm) bg-s1 mb-2 overflow-hidden">
+        return <div key={st.plugin} ref={st.plugin === focusId ? focusRef : undefined} className="rounded-(--r-sm) bg-s1 mb-2 overflow-hidden">
           <button className="w-full text-left px-3 py-2.5 flex items-center gap-2.5" onClick={() => setFocus(open ? null : st.plugin)}>
             <i style={{ width: 9, height: 9, borderRadius: 9, background: toneColor[h.tone], flexShrink: 0 }} />
             <span className="flex-1 min-w-0"><span className="block text-[13px] text-on truncate">{st.name} <small className="text-mut">v{st.version}</small></span>
@@ -158,6 +174,17 @@ export default function DiagnosticsPage({ onBack }: { onBack: () => void }) {
               <p className="text-mut mb-1">体检 · {(chk.ms / 1000).toFixed(1)}s{checkedAt ? " · " + time(checkedAt) : ""}</p>
               {chk.steps.map((x, i) => <p key={i} style={{ color: x.ok ? undefined : toneColor.bad }}>{x.ok ? "✓" : "✗"} {x.name}{x.detail ? <span className="text-mut">：{x.detail}</span> : null}</p>)}
             </div>}
+            {(() => {
+              const all = pluginLogs[st.plugin] || [], lost = all.find(l => l.dropped)?.dropped || 0;
+              const lines = all.filter(l => !l.dropped && (logLevel === "all" || (logLevel === "warn" ? l.level === "warn" || l.level === "error" : l.level === "error")));
+              return <div className="mb-2 rounded bg-s3 px-2 py-1.5">
+                <div className="flex items-center gap-2 mb-1"><p className="text-mut flex-1">插件日志 · {all.filter(l => !l.dropped).length} 行</p>
+                  {(["all", "warn", "error"] as const).map(k => <button key={k} onClick={() => setLogLevel(k)} className="px-1.5 rounded-full" style={{ background: logLevel === k ? "var(--p-s1)" : "transparent", color: logLevel === k ? undefined : "var(--p-mut)" }}>{({ all: "全部", warn: "警告+", error: "错误" })[k]}</button>)}</div>
+                {lost > 0 && <p style={{ color: toneColor.warn }} className="mb-1">宿主按每分钟 240 行的速率限制已丢弃 {lost} 行，这份日志不是全的</p>}
+                {!lines.length && <p className="text-mut">{all.length ? "没有符合筛选的行" : "暂无日志（插件还没写过，或尚未加载）"}</p>}
+                {lines.slice(-60).reverse().map((l, i) => <p key={i} className="break-all leading-snug" style={{ color: l.level === "error" ? toneColor.bad : l.level === "warn" ? toneColor.warn : undefined }}><span className="text-mut">{time(l.at)} </span>{l.text}</p>)}
+              </div>;
+            })()}
             {s && <table className="w-full mb-2" style={{ borderCollapse: "collapse" }}><thead><tr className="text-mut"><th className="text-left font-normal">方法</th><th className="font-normal">次数</th><th className="font-normal">失败</th><th className="font-normal">平均</th><th className="font-normal">最长</th></tr></thead>
               <tbody>{s.methods.map(m => <tr key={m.method}><td className="py-0.5">{m.method}</td><td className="text-center">{m.calls}</td><td className="text-center" style={{ color: m.errors ? toneColor.bad : undefined }}>{m.errors}</td><td className="text-center">{m.avgMs}ms</td><td className="text-center">{m.maxMs}ms</td></tr>)}</tbody></table>}
             {s && !!Object.keys(s.codes).length && <p className="text-mut mb-2">错误码：{Object.entries(s.codes).map(([c, n]) => `${c} × ${n}`).join("，")}</p>}

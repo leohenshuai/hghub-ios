@@ -6,6 +6,7 @@ import { usePluginRequests } from "../plugins/usePluginRequests";
 import PluginForms from "../plugins/PluginForms";
 import PluginDistribution from "../plugins/PluginDistribution";
 import { useHost } from "../plugins/HostContext";
+import { useStore } from "../store";
 import { isMobile } from "../environment";
 import { registerBackHandler } from "../back";
 const statuses: Record<InstalledPlugin["status"], string> = { ready: "已就绪", unloaded: "待加载", failed: "运行失败", incompatible: "不兼容", disabled: "已停用" };
@@ -53,8 +54,8 @@ function PluginManagement({ plugins, reload, focusId = "", onBack }: { plugins: 
 }
 
 function PluginOptions({ plugin: p, reload, children }: { plugin: InstalledPlugin; reload: () => Promise<void>; children?: ReactNode }) {
-  const request = usePluginRequests();
-  const [settings, setSettings] = useState<Record<string, unknown>>({}), [endpoints, setEndpoints] = useState<Endpoint[]>([]), [logs, setLogs] = useState<unknown[]>([]), [error, setError] = useState("");
+  const request = usePluginRequests(), app = useStore();
+  const [settings, setSettings] = useState<Record<string, unknown>>({}), [endpoints, setEndpoints] = useState<Endpoint[]>([]), [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [probes, setProbes] = useState<{id:string;url:string;ok:boolean;latencyMs:number;status?:number;error?:string}[]>([]);
   const [settingsLoaded, setSettingsLoaded] = useState(false), [notice, setNotice] = useState("");
@@ -76,8 +77,8 @@ function PluginOptions({ plugin: p, reload, children }: { plugin: InstalledPlugi
       setBusy(true);setError("");void request<typeof probes>("endpoint.probe", {id:p.meta.id}).then(setProbes).catch(e=>setError(pluginError(e))).finally(()=>setBusy(false));
     }}>探测站点线路</button></div>}
     {!!probes.length && <ul className="hpp-probes">{probes.map(result=><li key={result.id}>{endpoints.find(e=>e.id===result.id)?.label||result.id} · {result.ok?`可达 · ${result.latencyMs} ms`:result.error||`HTTP ${result.status}`}</li>)}</ul>}
-    <button onClick={() => void request<unknown[]>("logs", { id: p.meta.id }).then(setLogs).catch(e => setError(pluginError(e)))}>读取运行日志</button>
-    {!!logs.length && <pre className="hpp-logs">{logs.map(x => JSON.stringify(x)).join("\n")}</pre>}{children}</div>
+    <button onClick={() => app.push({ kind: "diagnostics", focusId: p.meta.id })}>在诊断中心查看日志与体检</button>
+    {children}</div>
   </div>;
 }
 function SettingInput({ setting: s, value, disabled, onChange }: { setting: Setting; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
