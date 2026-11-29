@@ -9,6 +9,7 @@ import { Notice, type OpenMedia } from "./BrowsePages";
 import { useStore } from "../store";
 import { useAssetUrls } from './MediaCards';
 import { readMetadata } from './metadataCache';
+import { appendMixed } from './feedQueue';
 
 type QueueItem = { plugin: InstalledPlugin; item: MediaItem };
 type SourcePage = { method: string; args: Record<string, unknown>; cursor?: string; done: boolean; seen: Set<string> };
@@ -28,6 +29,9 @@ export default function ImmersiveHome({ open, manage, settings, active = true }:
   const [queue, setQueue] = useState<QueueItem[]>([]), [index, setIndex] = useState(0), [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({}), [round, setRound] = useState(0);
   const pages = useRef(new Map<string, SourcePage>()), generation = useRef(0), loading = useRef(false), ids = useRef(new Set<string>());
+  // Refs are updated synchronously so source completions and swipes cannot use stale render closures.
+  const queueRef = useRef<QueueItem[]>([]), indexRef = useRef(0);
+  const moveTo = (value: number) => { indexRef.current = value; setIndex(value); };
   const [more, setMore] = useState(false);
   const [picker, setPicker] = useState(false);
   const load = async (advance = false) => {
@@ -66,8 +70,11 @@ export default function ImmersiveHome({ open, manage, settings, active = true }:
           ids.current.add(key); return true;
         }).map(item => ({ plugin, item }));
         if (added.length) {
-          setQueue(old => [...old, ...added]);
-          if (advance && !appended) setIndex(queue.length);
+          const old = queueRef.current;
+          const target = old.length; // Only advance after an explicit request at the end of the queue.
+          const next = appendMixed(old, added, indexRef.current, row => row.plugin.meta.id);
+          queueRef.current = next; setQueue(next);
+          if (advance && !appended) moveTo(target);
           appended = true;
         }
       } catch (e) {
@@ -81,11 +88,12 @@ export default function ImmersiveHome({ open, manage, settings, active = true }:
   };
   useEffect(() => {
     generation.current++; request.cancelAll(); pages.current.clear(); ids.current.clear(); loading.current = false;
+    queueRef.current = []; indexRef.current = 0;
     setQueue([]); setIndex(0); setErrors({}); setMore(false); void load();
     return () => { generation.current++; request.cancelAll(); };
   }, [signature, round]);
-  const next = () => { if (!active) return; if (index + 1 < queue.length) setIndex(index + 1); else if (more && !busy) void load(true); };
-  const previous = () => { if (active) setIndex(Math.max(0, index - 1)); };
+  const next = () => { if (!active) return; if (indexRef.current + 1 < queueRef.current.length) moveTo(indexRef.current + 1); else if (more && !busy) void load(true); };
+  const previous = () => { if (active) moveTo(Math.max(0, indexRef.current - 1)); };
   const current = queue[index];
   const before = queue[index - 1], after = queue[index + 1];
   const beforePoster = useAssetUrls(before?.plugin.meta.id || '', before?.item.cover ? [before.item.cover] : [])[0];

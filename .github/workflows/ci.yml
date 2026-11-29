@@ -38,6 +38,7 @@ jobs:
           node scripts/test-playback-state.mjs
           node scripts/test-media-capabilities.mjs
           node scripts/test-diagnostic-transfer.mjs
+          node scripts/test-feed-source-mix.mjs
 
       # 工具链版本与 Cargo.toml 的 rust-version = "1.90" 对齐，不再用浮动 stable
       - uses: dtolnay/rust-toolchain@master
