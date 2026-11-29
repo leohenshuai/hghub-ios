@@ -260,8 +260,8 @@ mod native {
         let raw: *mut AnyObject = msg_send![class!(WKWebView), alloc];
         if raw.is_null() { return Err(error()); }
         let zero = CGRect { origin: CGPoint { x: 0., y: 0. }, size: CGSize { width: 0., height: 0. } };
-        let view: Option<Retained<AnyObject>> = msg_send![raw, initWithFrame: zero, configuration: &*config];
-        let view = view.ok_or_else(error)?;
+        let view: *mut AnyObject = msg_send![raw, initWithFrame: zero, configuration: &*config];
+        let view = Retained::from_raw(view).ok_or_else(error)?;
         let delegate: Retained<AnyObject> = msg_send![delegate_class()?, new];
         let _: () = msg_send![&*view, setNavigationDelegate: &*delegate];
         let _: () = msg_send![&*view, setAllowsLinkPreview: false];
@@ -275,23 +275,23 @@ mod native {
         let close_title = ns_string("关闭")?;
         let allocated: *mut AnyObject = msg_send![class!(UIBarButtonItem), alloc];
         if allocated.is_null() { return Err(error()); }
-        let close: Option<Retained<AnyObject>> = msg_send![allocated, initWithTitle: &*close_title,
+        let close: *mut AnyObject = msg_send![allocated, initWithTitle: &*close_title,
             style: 0isize, target: &*delegate, action: sel!(closeLogin:)];
-        let close = close.ok_or_else(error)?;
+        let close = Retained::from_raw(close).ok_or_else(error)?;
         let _: () = msg_send![item, setRightBarButtonItem: &*close];
         if request.done_when.url_prefix.is_some() {
             let done_title = ns_string("完成")?;
             let allocated: *mut AnyObject = msg_send![class!(UIBarButtonItem), alloc];
             if allocated.is_null() { return Err(error()); }
-            let done: Option<Retained<AnyObject>> = msg_send![allocated, initWithTitle: &*done_title,
+            let done: *mut AnyObject = msg_send![allocated, initWithTitle: &*done_title,
                 style: 0isize, target: &*delegate, action: sel!(finishLogin:)];
-            let done = done.ok_or_else(error)?;
+            let done = Retained::from_raw(done).ok_or_else(error)?;
             let _: () = msg_send![item, setLeftBarButtonItem: &*done];
         }
         let allocated: *mut AnyObject = msg_send![class!(UINavigationController), alloc];
         if allocated.is_null() { return Err(error()); }
-        let sheet: Option<Retained<AnyObject>> = msg_send![allocated, initWithRootViewController: &*root];
-        let sheet = sheet.ok_or_else(error)?;
+        let sheet: *mut AnyObject = msg_send![allocated, initWithRootViewController: &*root];
+        let sheet = Retained::from_raw(sheet).ok_or_else(error)?;
         // Form sheet, not popover: safe on iPad without sourceView/sourceRect.
         let _: () = msg_send![&*sheet, setModalPresentationStyle: 2isize];
         // A visible close action is the sole interactive dismissal path.
