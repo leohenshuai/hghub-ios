@@ -1,5 +1,7 @@
 mod commands;
 mod diagnostics;
+#[cfg(any(target_os = "ios", test))]
+mod ios_login;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_titlebar;

@@ -109,6 +109,11 @@ pub async fn hpp_manage(
                     manager
                 }
             };
+            #[cfg(target_os = "ios")]
+            let manager = match crate::ios_login::IosLogin::detect(&app).await {
+                Some(provider) => manager.with_web_login(Arc::new(provider)),
+                None => manager,
+            };
             Ok::<_, hghub_hpp::PluginError>(Arc::new(manager))
         })
         .await?;

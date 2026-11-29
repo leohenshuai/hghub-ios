@@ -30,7 +30,7 @@ hghub-hpp = { path = "crates/hpp" }
 
 tokio = { version = "1", features = ["sync"] }
 
-[target.'cfg(any(target_os = "windows", target_os = "android"))'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "android", target_os = "ios"))'.dependencies]
 futures-util = "0.3"
 tokio-util = "0.7"
 
@@ -64,6 +64,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # iOS：关闭 WKWebView 的安全区自动内缩，让网页铺满全屏（见 src/lib.rs）。objc2 已是 wry 的间接依赖。
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
+# Copied completion blocks for WKHTTPCookieStore; exact version already locked via wry.
+block2 = "=0.6.2"
+tokio = { version = "1", features = ["rt", "time", "macros"] }
 
 # Avoid invalid incremental object references on filesystems without hard links.
 [profile.dev]
