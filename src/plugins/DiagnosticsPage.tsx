@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { APP_VERSION, platform } from "../environment";
+import { diagnosticFilename, formatDiagnosticReport, type DiagnosticEvent as Ev, type DiagnosticLog as LogLine, type DiagnosticSummary as Sum, type DiagnosticState as State, type DiagnosticReport as Report } from "./diagnosticReport";
+import { copyDiagnosticText, exportDiagnosticText } from "./diagnosticTransfer";
 import { IBack, IRefresh } from "../icons";
 import { pluginError } from "./client";
 import { usePluginRequests } from "./usePluginRequests";
 import { useHost } from "./HostContext";
 import { checkAll, readChecks, saveChecks, type CheckResult, type Progress } from "./sourceCheck";
 
-type Ev = { at: number; kind: "call" | "event" | "media"; plugin: string; name?: string; version?: string; method?: string; ms?: number; ok?: boolean; code?: string; message?: string; level?: string; params?: Record<string, unknown>; warnings?: number; status?: number; contentType?: string; range?: string };
-/** 插件自己 hg.log 写的行 + 宿主校验时的 warn/error。宿主侧每分钟最多收 240 行，超出会丢并在末尾追加一条 dropped。 */
-type LogLine = { at: number; level: string; text: string; requestId?: string; dropped?: number };
-type MethodStat = { method: string; calls: number; errors: number; avgMs: number; maxMs: number; setupMs?: number };
-type Sum = { plugin: string; name: string; version?: string; calls: number; errors: number; faults: number; playFailures?: number; plays?: number; avgMs: number; maxMs: number; maxSiteMs?: number; lastAt: number; codes: Record<string, number>; lastError?: { at: number; code: string; message: string; method: string }; methods: MethodStat[] };
-type State = { plugin: string; name: string; version: string; enabled: boolean; running: boolean; error?: { code: string; message: string } | null; fault?: string | null };
-type Report = { at: number; plugins: State[]; summary: Sum[]; events: Ev[] };
 
 const time = (t: number) => new Date(t).toLocaleTimeString("zh-CN", { hour12: false });
 const health = (s?: Sum, st?: State) => {
@@ -51,13 +48,13 @@ export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => voi
   const host = useHost();
   // 体检：用本机网络真实跑一遍每个源（列表→详情→解析→拉视频流），结论与实际观看一致
   const [checks, setChecks] = useState<CheckResult[] | null>(() => readChecks()?.results || null), [progress, setProgress] = useState<Progress | null>(null);
-  const [checkedAt] = useState(() => readChecks()?.at || 0);
+  const [checkedAt, setCheckedAt] = useState(() => readChecks()?.at || 0);
   const abort = useRef<AbortController | null>(null);
   const runCheck = async () => {
     if (progress) { abort.current?.abort(); setProgress(null); return; }
     const ac = new AbortController(); abort.current = ac;
     setChecks(null); setProgress({ done: 0, total: 0, current: "准备中" });
-    try { const r = await checkAll(host.plugins, setProgress, ac.signal); setChecks(r); if (r.length) saveChecks(r); }
+    try { const r = await checkAll(host.plugins, setProgress, ac.signal); setChecks(r); if (r.length) { saveChecks(r); setCheckedAt(Date.now()); } }
     catch (e) { setError(pluginError(e)); }
     finally { setProgress(null); }
   };
@@ -88,42 +85,63 @@ export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => voi
   const nameOf = useMemo(() => new Map((report?.plugins || []).map(p => [p.plugin, p.name])), [report]);
   const events = useMemo(() => (report?.events || []).filter(e => (!focus || e.plugin === focus) && (!onlyErrors || e.ok === false || e.level === "error" || e.level === "warn")), [report, focus, onlyErrors]);
 
-  const copy = async (all: boolean) => {
-    if (!report) return;
-    const pick = all ? rows : rows.filter(r => r.st.plugin === focus);
-    const lines = [`HGhub 诊断报告 ${new Date(report.at).toLocaleString("zh-CN", { hour12: false })}`];
-    for (const { st, s } of pick) {
-      const h = health(s, st);
-      lines.push(`\n## ${st.name} (${st.plugin} v${st.version}) — ${h.text}`);
-      if (st.fault) lines.push(`运行时：${st.fault}`);
-      if (st.error) lines.push(`加载：${st.error.code} ${st.error.message}`);
-      const chk = checkOf.get(st.plugin);
-      if (chk) {
-        lines.push(`体检 ${({ ok: "🟢通过", warn: "🟡有小问题", bad: "🔴播不了", skip: "⚪跳过" })[chk.state]} · ${(chk.ms / 1000).toFixed(1)}s${checkedAt ? " · " + time(checkedAt) : ""}`);
-        for (const x of chk.steps) lines.push(`  ${x.ok ? "✓" : "✗"} ${x.name}${x.detail ? "：" + x.detail : ""}`);
+  const [transfer, setTransfer] = useState<"copy" | "export" | null>(null);
+  const transferring = useRef(false), alive = useRef(true);
+  const [manualReport, setManualReport] = useState<{ text: string; filename: string } | null>(null);
+  const manualText = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  // 复制与导出均重新取当前快照，补齐未展开过的源的日志，不再依赖 UI 缓存。
+  // 限并发3，避免一次向所有源发送读取请求；单源日志读取失败会在报告明确标注。
+  const prepareReport = async (all: boolean) => {
+    const fresh = await request<Report>("diagnostics", { limit: 3000 });
+    const scope = all ? undefined : focus || undefined;
+    if (!all && !scope) throw new Error("请先选择一个源");
+    const selected = fresh.plugins.filter(p => scope ? p.plugin === scope : p.enabled || fresh.summary.some(s => s.plugin === p.plugin));
+    if (!all && !selected.length) throw new Error("该源已不存在，请刷新后重试");
+    const logs: Record<string, LogLine[]> = {}, logErrors: Record<string, string> = {};
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(3, selected.length) }, async () => {
+      while (cursor < selected.length) {
+        const id = selected[cursor++].plugin;
+        try { const l = await request<LogLine[]>("logs", { id }); logs[id] = Array.isArray(l) ? l : []; }
+        catch (e) { logErrors[id] = pluginError(e); }
       }
-      if (s) {
-        lines.push(`调用 ${s.calls} 次，失败 ${s.errors}，播放器失败 ${s.playFailures || 0}，平均 ${s.avgMs}ms，最长 ${s.maxMs}ms` + (Object.keys(s.codes).length ? `，错误码 ${Object.entries(s.codes).map(([c, n]) => `${c}×${n}`).join(" ")}` : ""));
-        for (const m of s.methods) lines.push(`  ${m.method}: ${m.calls} 次 / 失败 ${m.errors} / 平均 ${m.avgMs}ms / 最长 ${m.maxMs}ms` + (m.setupMs && m.calls ? `（含宿主冷启动/排队 ${Math.round(m.setupMs / m.calls)}ms）` : ""));
+    }));
+    if (!alive.current) throw new Error("页面已关闭");
+    setPluginLogs(old => ({ ...old, ...logs }));
+    return { text: formatDiagnosticReport({ report: fresh, logs, logErrors, checks, checkedAt, focusId: scope, appVersion: APP_VERSION }), filename: diagnosticFilename(fresh.at, scope) };
+  };
+  const nativeIO = platform === "ios" && isTauri();
+  const transferReport = async (kind: "copy" | "export", all: boolean) => {
+    if (transferring.current) return;
+    transferring.current = true; setTransfer(kind); setCopied("正在整理诊断报告…");
+    let prepared: { text: string; filename: string } | undefined;
+    try {
+      prepared = await prepareReport(all);
+      if (kind === "copy") {
+        await copyDiagnosticText(prepared.text, nativeIO ? { nativeCopy: text => invoke<void>("diagnostics_copy_text", { text }) } : {});
+        if (alive.current) setCopied(all ? "已复制全部报告（含体检与插件日志）" : "已复制该源报告");
+      } else {
+        const result = await exportDiagnosticText(prepared.text, prepared.filename, nativeIO ? { nativeExport: (text, filename) => invoke<string>("diagnostics_export_text", { text, filename }) } : {});
+        if (alive.current) setCopied(result === "share-presented" ? "已打开系统分享面板，可选择“存储到文件”或分享；取消不会保存。" : "已发起 TXT 文件下载，请查看浏览器下载记录。");
       }
-      // kind 有三种：call（插件调用）、media（播放器的 Range 请求与宿主的回应）、event（运行时/插件日志）。
-      // media 事件没有 method 之外的 code 保障、也没有 level，旧写法把它当 call 打印出「undefined 调用已取消」。
-      const pl = (pluginLogs[st.plugin] || []).filter(l => !l.dropped).slice(-20);
-      const lost = (pluginLogs[st.plugin] || []).find(l => l.dropped)?.dropped || 0;
-      if (pl.length || lost) {
-        lines.push(`插件日志（最近 ${pl.length} 行${lost ? `，宿主因速率限制已丢弃 ${lost} 行` : ""}）：`);
-        for (const l of pl) lines.push(`  [${time(l.at)}] ${l.level} ${l.text}`);
-      }
-      const ev = report.events.filter(e => e.plugin === st.plugin && (e.ok === false || e.level)).slice(0, 15);
-      for (const e of ev) lines.push(`  [${time(e.at)}] ${
-        e.kind === "call" ? `${e.method} ${e.ms}ms ${e.code} ${e.message}${e.params ? " " + JSON.stringify(e.params) : ""}`
-        : e.kind === "media" ? `媒体 ${e.method || ""}${e.range ? " " + e.range : ""} ${e.status || 0} ${e.ms}ms ${e.code || ""} ${e.message || ""}`.replace(/\s+/g, " ").trim()
-        : `${e.level} ${e.message}`}`);
+    } catch (e) {
+      if (!alive.current) return;
+      setCopied(`${kind === "copy" ? "复制" : "导出"}失败：${pluginError(e)}${prepared ? "。报告仍保留在下方窗口，可长按复制或重试导出。" : "，请重试。"}`);
+      if (prepared) setManualReport(prepared);
+    } finally {
+      transferring.current = false; if (alive.current) setTransfer(null);
     }
-    const text = lines.join("\n");
-    try { await navigator.clipboard.writeText(text); setCopied(all ? "已复制全部报告" : "已复制该源报告"); }
-    catch { setCopied("复制失败：剪贴板不可用"); }
-    setTimeout(() => setCopied(""), 2500);
+  };
+  const retryManualExport = async () => {
+    if (!manualReport || transferring.current) return;
+    transferring.current = true; setTransfer("export");
+    try {
+      const result = await exportDiagnosticText(manualReport.text, manualReport.filename, nativeIO ? { nativeExport: (text, filename) => invoke<string>("diagnostics_export_text", { text, filename }) } : {});
+      if (alive.current) setCopied(result === "share-presented" ? "已打开系统分享面板，保存或取消由你决定。" : "已发起 TXT 文件下载。");
+    } catch (e) { if (alive.current) setCopied("导出失败：" + pluginError(e)); }
+    finally { transferring.current = false; if (alive.current) setTransfer(null); }
   };
   const clear = async () => { try { await request("diagnostics.clear"); await load(); } catch (e) { setError(pluginError(e)); } };
 
@@ -137,7 +155,8 @@ export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => voi
       </div>
       <div className="px-4 pb-3 flex flex-wrap gap-2 text-[11px]">
         {(["bad", "warn", "ok", "idle"] as const).map(t => <span key={t} className="px-2 py-1 rounded-full bg-s3 text-on"><i style={{ display: "inline-block", width: 7, height: 7, borderRadius: 9, background: toneColor[t], marginRight: 5 }} />{({ bad: "异常", warn: "有失败", ok: "正常", idle: "未调用" })[t]} {totals[t] || 0}</span>)}
-        <button className="px-2 py-1 rounded-full bg-s3 text-primary" onClick={() => void copy(true)}>复制全部报告{checks ? "（含体检）" : ""}</button>
+        <button className="px-2 py-1 rounded-full bg-s3 text-primary disabled:opacity-50" disabled={!report || !!transfer} onClick={() => void transferReport("copy", true)}>复制全部报告</button>
+        <button className="px-2 py-1 rounded-full bg-s3 text-primary disabled:opacity-50" disabled={!report || !!transfer} onClick={() => void transferReport("export", true)}>导出全部日志 TXT</button>
         <button className="px-2 py-1 rounded-full bg-s3 text-primary" onClick={() => void runCheck()}>{progress ? `体检中 ${progress.done}/${progress.total} 停止` : checks ? "重新体检" : "体检全部源"}</button>
         <button className="px-2 py-1 rounded-full bg-s3 text-mut" onClick={() => void clear()}>清空</button>
       </div>
@@ -145,7 +164,7 @@ export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => voi
     <div className="flex-1 overflow-y-auto px-3 pb-24">
       {error && <p className="text-[12px] text-red-400 p-2">{error}</p>}
       {copied && <p className="text-[12px] text-primary p-2" role="status">{copied}</p>}
-      <p className="text-[10.5px] text-mut px-1 py-2">自动记录所有源的每次调用（首页、分类、搜索、详情、播放…），每 5 秒刷新。参数里不记录账号密码。出问题时点「复制报告」发给开发者。</p>
+      <p className="text-[10.5px] text-mut px-1 py-2">自动记录所有源的每次调用（首页、分类、搜索、详情、播放…），每 5 秒刷新。参数里不记录账号密码。复制和导出均包含体检、调用事件及各源插件日志。分享前请检查报告是否含私密内容。</p>
       {(progress || checks) && <div className="rounded-(--r-sm) bg-s1 mb-2 px-3 py-2.5">
         {progress && <>
           <div className="text-[11.5px] text-mut mb-1.5">正在体检 <b className="text-on">{progress.current}</b>（{progress.done}/{progress.total}）</div>
@@ -188,7 +207,8 @@ export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => voi
             {s && <table className="w-full mb-2" style={{ borderCollapse: "collapse" }}><thead><tr className="text-mut"><th className="text-left font-normal">方法</th><th className="font-normal">次数</th><th className="font-normal">失败</th><th className="font-normal">平均</th><th className="font-normal">最长</th></tr></thead>
               <tbody>{s.methods.map(m => <tr key={m.method}><td className="py-0.5">{m.method}</td><td className="text-center">{m.calls}</td><td className="text-center" style={{ color: m.errors ? toneColor.bad : undefined }}>{m.errors}</td><td className="text-center">{m.avgMs}ms</td><td className="text-center">{m.maxMs}ms</td></tr>)}</tbody></table>}
             {s && !!Object.keys(s.codes).length && <p className="text-mut mb-2">错误码：{Object.entries(s.codes).map(([c, n]) => `${c} × ${n}`).join("，")}</p>}
-            <div className="flex gap-2"><button className="px-2 py-1 rounded-full bg-s3 text-primary" onClick={() => void copy(false)}>复制该源报告</button>
+            <div className="flex flex-wrap gap-2"><button className="px-2 py-1 rounded-full bg-s3 text-primary disabled:opacity-50" disabled={!!transfer} onClick={() => void transferReport("copy", false)}>复制该源报告</button>
+              <button className="px-2 py-1 rounded-full bg-s3 text-primary disabled:opacity-50" disabled={!!transfer} onClick={() => void transferReport("export", false)}>导出该源日志 TXT</button>
               <label className="px-2 py-1 rounded-full bg-s3 flex items-center gap-1"><input type="checkbox" checked={onlyErrors} onChange={e => setOnlyErrors(e.target.checked)} />只看错误</label></div>
           </div>}
         </div>;
@@ -206,5 +226,18 @@ export default function DiagnosticsPage({ onBack, focusId }: { onBack: () => voi
         </li>)}
       </ul>
     </div>
+    {manualReport && <div className="absolute inset-0 z-[100] bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="diagnostic-manual-title">
+      <div className="w-full max-w-lg rounded-2xl bg-s1 text-on flex flex-col p-4 gap-3" style={{ height: "min(75dvh, 600px)", boxSizing: "border-box" }}>
+        <h2 id="diagnostic-manual-title" className="font-bold">报告已保留</h2>
+        <p className="text-xs text-mut" role="status">{copied}</p>
+        <p className="text-xs text-mut">长按下方文本选择“全选 → 复制”，或重试导出 TXT。此窗口关闭前不会丢失已整理的报告。</p>
+        <textarea ref={manualText} readOnly aria-label="可手动复制的诊断报告" value={manualReport.text} className="flex-1 min-h-0 w-full bg-s3 rounded-lg p-2" style={{ fontSize: 16, userSelect: "text", WebkitUserSelect: "text", resize: "none", boxSizing: "border-box" }} />
+        <div className="flex flex-wrap gap-2 text-sm">
+          <button className="px-3 py-2 rounded-full bg-s3" onClick={() => { manualText.current?.focus(); manualText.current?.select(); manualText.current?.setSelectionRange(0, manualReport.text.length); }}>选择全部文本</button>
+          <button className="px-3 py-2 rounded-full bg-s3 text-primary" disabled={!!transfer} onClick={() => void retryManualExport()}>导出 TXT</button>
+          <button className="px-3 py-2 rounded-full bg-s3" disabled={!!transfer} onClick={() => setManualReport(null)}>关闭</button>
+        </div>
+      </div>
+    </div>}
   </div>;
 }

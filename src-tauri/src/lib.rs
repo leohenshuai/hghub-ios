@@ -1,4 +1,5 @@
 mod commands;
+mod diagnostics;
 mod logging;
 #[cfg(target_os = "macos")]
 mod macos_titlebar;
@@ -85,7 +86,9 @@ pub fn run() {
             commands::set_orientation,
             commands::debug_log,
             commands::open_url,
-            commands::open_external_media
+            commands::open_external_media,
+            diagnostics::diagnostics_copy_text,
+            diagnostics::diagnostics_export_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running HGhub");
