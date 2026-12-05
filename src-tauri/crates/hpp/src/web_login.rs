@@ -12,6 +12,9 @@ pub struct LoginConditions {
     pub url_prefix: Option<String>,
     #[serde(default)]
     pub cookie_names: Vec<String>,
+    /// Opt-in native user confirmation, never a substitute for URL/Cookie checks.
+    #[serde(default)]
+    pub manual: bool,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +41,8 @@ pub struct LoginCompletion {
 /// cancellation (including timeout) and never expose the application bridge to web content.
 /// The adapter observes a main-frame navigation or a change in cookie state after opening.
 pub trait WebLoginProvider: Send + Sync {
+    /// Advertise only when the adapter enforces a native completion gesture.
+    fn supports_manual_completion(&self) -> bool { false }
     fn open(
         &self,
         plugin_id: String,
@@ -105,5 +110,53 @@ impl LoginRequest {
         }
         net.replace_web_login(&self.url, &result.final_url, result.cookies)?;
         Ok(result.final_url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request(manual: Option<Value>) -> Value {
+        let mut value = json!({
+            "url": "https://accounts.example.invalid/login",
+            "doneWhen": {
+                "urlPrefix": "https://accounts.example.invalid/account",
+                "cookieNames": ["session"]
+            }
+        });
+        if let Some(manual) = manual {
+            value["doneWhen"]["manual"] = manual;
+        }
+        value
+    }
+
+    #[test]
+    fn old_requests_keep_automatic_completion_and_timeout() {
+        for manual in [None, Some(json!(false))] {
+            let parsed: LoginRequest = serde_json::from_value(request(manual)).unwrap();
+            assert!(!parsed.done_when.manual);
+            assert_eq!(parsed.timeout_sec, 300);
+        }
+    }
+
+    #[test]
+    fn manual_completion_still_requires_original_page_and_cookies() {
+        let parsed: LoginRequest = serde_json::from_value(request(Some(json!(true)))).unwrap();
+        assert!(parsed.done_when.manual);
+        assert!(parsed.matches_page(&Url::parse("https://accounts.example.invalid/account/me").unwrap()));
+        for url in ["https://accounts.example.invalid/accounting", "https://other.example.invalid/account", "http://accounts.example.invalid/account"] {
+            assert!(!parsed.matches_page(&Url::parse(url).unwrap()));
+        }
+        assert!(!parsed.matches_cookies(&[]));
+        assert!(parsed.matches_cookies(&[json!({"name": "session"})]));
+    }
+
+    #[test]
+    fn manual_completion_rejects_non_boolean_values() {
+        for manual in [json!(null), json!(1), json!("true"), json!({})] {
+            assert!(serde_json::from_value::<LoginRequest>(request(Some(manual))).is_err());
+        }
     }
 }

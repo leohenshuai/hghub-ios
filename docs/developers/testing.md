@@ -61,6 +61,16 @@ pnpm docs:test
 
 `cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml --test web_login` 用真实 QuickJS、认证表单 IPC 和模拟登录窗口验证用户动作、超时、取消及预算恢复。`cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml --lib network::web_login_tests` 检查会话隔离、同源请求、登出和换号。
 
+`webview.manual-completion` 需独立检测；假宿主只有同时注入 `webview` 并在 `env.features` 显式声明此 feature 才保留它，不能据此声称原生实现支持。`node scripts/test-web-login-manual.mjs` 执行真实 JS prelude feature 注入及 Rust/TS/docs 静态安全契约检查；`node scripts/test-diagnostic-history.mjs` 用内存转换执行历史体检/当前缓冲纯函数回归（需项目 TypeScript 开发依赖）。两者不构建应用，也不能替代 Rust 类型检查和 iOS 真机验收。
+
+手动模式 iOS 真机额外验收（尚需有授权的编译/安装后执行）：
+
+1. 新窗口提示独立临时会话、需要重新登录；不应出现自动种入的旧账号 Cookie。
+2. 用户登录/邮箱页提交后返回 index，未点击原生“完成”时必须继续开着；不能声称提交或返回会话即邮箱验证成功。
+3. 点击“完成”才刷新配置的同源 index，满足原 URL 与 Cookie 条件后交付；未满足 Cookie 时窗口保留并提示重登后再确认。Cookie-only 条件依然需要原有后续主框架导航及完成点击。
+4. 连续点击、刷新中点击、点击后重定向/再次导航、Cookie 读取期间取消/超时/换窗口时，旧授权和异步回调不得交付；后续导航需再点完成。验证跨 origin、外部 scheme、新窗口均被拒绝。
+5. `manual` 缺省/false 的旧网页登录仍自动完成；无支持 provider 时不宣告 feature，手动请求抛 `UNSUPPORTED`。`ui.submit` 只允许真实 `form.submit` 用户操作且 `manual:true`；普通 `call` 及后台入口仍不允许打开。
+
 在支持网页登录的客户端，可按以下步骤验收真实站点。
 
 1. 在插件页打开“设置与日志”，在“插件账号”选择网页登录，确认窗口顶部显示预期站点。

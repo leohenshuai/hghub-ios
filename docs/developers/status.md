@@ -29,4 +29,6 @@ iOS 验证边界：本 fork 的 iOS 构建（未签名 IPA）未纳入本页的�
 
 Windows 与 Android 的原生测试均覆盖同源 Cookie 和 localStorage。API 35 / WebView 110 在独立登录进程内使用新数据目录，通过主视图与连续两次登录的隔离测试。客户端按原生能力声明 `webview`。当前适配器要求 Windows WebView2 88 及以上，或 Android 28 及以上并支持 `GET_COOKIE_INFO`。
 
+iOS 新增源码级手动完成契约 `webview.manual-completion` / `doneWhen.manual: true`，默认自动完成兼容旧插件。手动模式及用户表单 `ui.submit` 入口已贯通，临时窗口不继承宿主已有 Cookie，用户需要重新网页登录。仅已运行 Node JS/静态契约检查；Rust 编译、原生状态机执行及真机流程尚未验证，不能引用 Windows/Android 的既有验收作为本模式证据。
+
 细节见[实现说明](../plugin-protocol/IMPLEMENTATION.md)。

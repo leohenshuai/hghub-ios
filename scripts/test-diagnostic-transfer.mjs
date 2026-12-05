@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import ts from 'typescript';
+import fs from 'node:fs/promises';
 const load = async file => {
-  const result = await build({ entryPoints: [file], bundle: true, write: false, format: 'esm', platform: 'node' });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  // Test fixture only, transformed in memory: no application build or emitted files.
+  const source = await fs.readFile(file, 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
+  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 };
 const { formatDiagnosticReport, diagnosticFilename, limitReportText, redactDiagnosticText } = await load('src/plugins/diagnosticReport.ts');
 const { copyDiagnosticText, exportDiagnosticText } = await load('src/plugins/diagnosticTransfer.ts');

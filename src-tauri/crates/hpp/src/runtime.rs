@@ -274,6 +274,7 @@ impl Engine {
         endpoint: &Value,
         media: &crate::capabilities::MediaCapabilities,
         web_login: bool,
+        web_login_manual: bool,
     ) -> Result<Vec<String>> {
         let deadline = Instant::now() + Duration::from_secs(5);
         *self.initialization_deadline.borrow_mut() = Some(deadline);
@@ -291,7 +292,7 @@ impl Engine {
                     .restore(&ctx)?;
                 let p: rquickjs::Promise = install.call((
                     factory,
-                    json!({"meta":meta,"settings":settings,"endpoint":endpoint,"media":media,"webLogin":web_login})
+                    json!({"meta":meta,"settings":settings,"endpoint":endpoint,"media":media,"webLogin":web_login,"webLoginManual":web_login_manual})
                         .to_string(),
                 ))?;
                 Ok(Persistent::save(&ctx, p))
@@ -458,6 +459,7 @@ impl Worker {
                         &endpoint,
                         &thread_media,
                         web_login.is_some(),
+                        web_login.as_ref().is_some_and(|p| p.supports_manual_completion()),
                     )?;
                     Ok::<_, PluginError>((e, methods))
                 };
@@ -675,10 +677,14 @@ impl Worker {
                                     serde_json::from_value(msg["params"].clone())
                                         .map_err(|_| PluginError::invalid("无效网页登录参数"))?;
                                 params.validate(8 * 1024 * 1024)?;
-                                Ok((
-                                    provider,
-                                    Arc::new(LoginRequest::parse(params.json(), &network)?),
-                                ))
+                                let request = LoginRequest::parse(params.json(), &network)?;
+                                if calls.get(&scope).is_some_and(|c| c.method == "ui.submit") && !request.done_when.manual {
+                                    return Err(PluginError::new("UNSUPPORTED", "账号确认操作必须使用手动完成网页登录"));
+                                }
+                                if request.done_when.manual && !provider.supports_manual_completion() {
+                                    return Err(PluginError::new("UNSUPPORTED", "当前平台不支持手动完成网页登录，请升级宿主"));
+                                }
+                                Ok((provider, Arc::new(request)))
                             })();
                             match open {
                                 Err(error) => {

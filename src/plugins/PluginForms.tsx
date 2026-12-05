@@ -78,7 +78,7 @@ export default function PluginForms({ plugin }: { plugin: InstalledPlugin }) {
         setValues(initialValues(result.form, submitted));
       } else {
         if ("user" in result) { setProfile(result.user); setAccountError(""); }
-        closeForm(); setNotice("message" in result ? result.message || "已完成" : chosen.kind === "auth" ? "登录成功" : "已完成");
+        closeForm(); setNotice("message" in result ? result.message || "已完成" : chosen.kind === "auth" ? "登录会话已建立；内容权限以站点实际返回为准。" : "已完成");
       }
     } catch (e) {
       if (n !== generation.current || (e as PluginFailure)?.code === "CANCELLED") return;

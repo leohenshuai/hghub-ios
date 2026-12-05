@@ -158,6 +158,7 @@ interface HostEnv {
 | 特性名 | 含义 |
 | --- | --- |
 | `webview` | 支持 `hg.webview`（[§12](#12-hgwebview可选)） |
+| `webview.manual-completion` | 支持 `doneWhen.manual: true`；允许用户经 `form.submit` 提交的 `ui.submit` 打开手动完成窗口，不继承已有网页登录会话 |
 | `charset.legacy` | `TextDecoder`、`hg.codec.decodeText`、`hg.http` 的 `charset` 支持 GBK / GB18030 / Big5 / Shift_JIS / EUC-KR |
 | `transform.segment` | 支持对视频分片做资源变换（见 [05](05-content-model.md)） |
 | `format.dash` | 当前播放器与宿主 MPD/分段代理均支持 MPEG-DASH（见 09） |
@@ -354,6 +355,7 @@ hg.webview.open(params: {
   doneWhen: {
     urlPrefix?: string;        // 导航到以此为前缀的地址时视为完成
     cookieNames?: string[];    // 这些 Cookie 全部出现时视为完成
+    manual?: boolean;          // 默认 false；需 webview.manual-completion
   };
   timeoutSec?: number;         // 默认 300，上限 600
 }): Promise<{ finalUrl: string }>
@@ -368,7 +370,10 @@ hg.webview.open(params: {
   Cookie 条件针对起始 origin 的当前主框架地址判定。完成时只提交该地址匹配的 Cookie，并按照 [§5.1](#51-宿主管理的网页登录会话) 在宿主保存。`open` 返回 `finalUrl`，插件随后使用同源账号接口确认登录态。页面 localStorage 不进入返回值。
 - 宿主确认 `doneWhen` 满足后完成登录。用户在完成前关闭视图时抛 `CANCELLED`，超时抛 `TIMEOUT`。
   打开期间暂停本次调用的剩余预算，`ctx.deadline` 动态为 `null`，关闭后按剩余预算恢复。用户离开、取消与应用挂起仍可结束该调用并关闭视图。
-- 同一插件同时至多一个网页视图。HGhub 只允许用户提交认证表单时从 `auth.submit` 打开，其他入口抛 `UNSUPPORTED`。窗口已打开时，同一插件的第二次打开请求抛 `RATE_LIMITED`。
+- `manual` 缺省或 `false` 时保留原自动完成行为。`true` 必须先检测 `hg.env.features.includes("webview.manual-completion")`；当前仅通过原生能力检测的 iOS provider 宣告支持，不支持的平台收到手动请求会抛 `UNSUPPORTED`，不得静默退回自动完成。
+  手动模式即使页面已满足 URL/Cookie 条件也不会自动关闭。用户先完成登录、邮箱确认等站点步骤，再点击原生“完成”；有 `urlPrefix` 时此按钮才刷新该同源完成页（例如 `/index.php`），随后仍核对原 origin、完整路径段和全部 Cookie 条件。原生授权仅属于当前/此次按钮触发的下一导航 epoch；旧 Cookie 回调、取消和后续导航不得复用授权。未满足条件保留窗口，需要重登后再点“完成”。
+  iOS 每次使用 fresh `nonPersistentDataStore`，不注入已有 Cookie；必须提示用户在临时窗口重新登录再确认，不扩大 Cookie 导入范围。网页流程返回只证明约定会话条件成立，不证明邮箱已验证或内容权限已解锁；插件仍需读取同源账号接口并明确未确认状态。
+- 同一插件同时至多一个网页视图。HGhub 只允许用户经宿主 `form.submit` 提交的 `auth.submit` 打开；支持 `webview.manual-completion` 时，同样由用户点击提交的 `ui.submit` 可用于账号确认，但必须设置 `manual: true`。普通 `call`、后台/工厂调用及其它入口仍抛 `UNSUPPORTED`。窗口已打开时，同一插件的第二次打开请求抛 `RATE_LIMITED`。
 
 用户点击插件的网页登录方式后，`auth.submit` 可采用以下流程。
 
@@ -378,6 +383,18 @@ await hg.webview.open({ url: hg.endpoint.url("/login"), title: "登录账号",
 const user = await api.getProfile(ctx); // 通过同源账号接口查询
 if (!user) throw new hg.PluginError("AUTH_INVALID", "站点尚未确认登录");
 return { status: "ok", user };
+```
+
+邮箱确认等 `ui.submit` 操作须显式 gated，不支持时提示升级/外部确认，不能退回自动关闭：
+
+```js
+if (!hg.env.features.includes("webview.manual-completion")) {
+  throw new hg.PluginError("UNSUPPORTED", "请升级支持手动完成的宿主，或在外部浏览器确认后回 App 重新试播");
+}
+await hg.webview.open({ url: hg.endpoint.url("/verify-email"),
+  doneWhen: { urlPrefix: hg.endpoint.url("/account"), cookieNames: ["session"], manual: true } });
+// 此时仅能说完成了会话交付；用同源接口核对账号，不声称邮箱已验证。
+return { status: "ok", message: "已结束确认窗口；验证状态及内容权限以站点实际返回为准。" };
 ```
 
 ## 13. `hg.PluginError`

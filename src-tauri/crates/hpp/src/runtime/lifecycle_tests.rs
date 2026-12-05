@@ -36,7 +36,7 @@ async fn interrupted_runtime_skips_dispose() {
     let engine = Engine::new(logs.clone(), Default::default(), stop).unwrap();
     let meta = engine.inspect("export const meta={id:'fixture.skip',name:'Skip',version:'1.0.0',protocol:1};export default hg=>({media:{getDetail(){while(true){}},resolvePlayback(){}},dispose(){hg.log.info('must not run');}});").unwrap();
     engine
-        .install(&meta, &json!({}), &Value::Null, &Default::default(), false)
+        .install(&meta, &json!({}), &Value::Null, &Default::default(), false, false)
         .unwrap();
     engine
         .invoke(

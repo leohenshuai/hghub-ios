@@ -74,6 +74,8 @@ mod native {
         finishes: u64,
         page_ready: bool,
         reading: Option<u64>,
+        confirmed_epoch: Option<u64>,
+        confirm_next_navigation: bool,
         result: Option<Result<LoginCompletion>>,
     }
     fn error() -> PluginError { PluginError::internal("iOS 网页登录窗口不可用") }
@@ -109,6 +111,7 @@ mod native {
         }
     }
     impl WebLoginProvider for IosLogin {
+        fn supports_manual_completion(&self) -> bool { true }
         fn open(&self, _: String, request: Arc<LoginRequest>, cancel: CancellationToken)
             -> BoxFuture<'static, Result<LoginCompletion>> {
             let app = self.0.clone();
@@ -279,7 +282,11 @@ mod native {
             style: 0isize, target: &*delegate, action: sel!(closeLogin:)];
         let close = Retained::from_raw(close).ok_or_else(error)?;
         let _: () = msg_send![item, setRightBarButtonItem: &*close];
-        if request.done_when.url_prefix.is_some() {
+        if request.done_when.manual {
+            let prompt = ns_string("独立临时窗口，请重新登录并完成站点验证，再点“完成”确认会话")?;
+            let _: () = msg_send![item, setPrompt: &*prompt];
+        }
+        if request.done_when.manual || request.done_when.url_prefix.is_some() {
             let done_title = ns_string("完成")?;
             let allocated: *mut AnyObject = msg_send![class!(UIBarButtonItem), alloc];
             if allocated.is_null() { return Err(error()); }
@@ -299,7 +306,8 @@ mod native {
         let start = request.url.clone();
         SESSION.with(|cell| *cell.borrow_mut() = Some(Session {
             id, request, cancel, view: view.clone(), sheet: sheet.clone(), delegate,
-            epoch: 0, finishes: 0, page_ready: false, reading: None, result: None,
+            epoch: 0, finishes: 0, page_ready: false, reading: None,
+            confirmed_epoch: None, confirm_next_navigation: false, result: None,
         }));
         let completion = RcBlock::new(|| {});
         let _: () = msg_send![presenter, presentViewController: &*sheet, animated: false, completion: &*completion];
@@ -346,13 +354,45 @@ mod native {
     unsafe extern "C-unwind" fn close(this: &AnyObject, _: Sel, _: *mut AnyObject) {
         if let Some(cancel) = mutate(this, |s| s.cancel.clone()) { cancel.cancel(); }
     }
+    unsafe fn completion_prompt(sheet: &AnyObject, message: &str) {
+        let controller: *mut AnyObject = msg_send![sheet, topViewController];
+        if controller.is_null() { return; }
+        let item: *mut AnyObject = msg_send![controller, navigationItem];
+        if item.is_null() { return; }
+        if let Ok(prompt) = ns_string(message) {
+            let _: () = msg_send![item, setPrompt: &*prompt];
+        }
+    }
     unsafe extern "C-unwind" fn finish(this: &AnyObject, _: Sel, _: *mut AnyObject) {
-        let Some((view, request, ready)) = mutate(this, |s| (s.view.clone(), s.request.clone(), s.finishes > 0)) else { return };
-        let Some(url) = request.done_when.url_prefix.as_deref() else { return };
-        // Only this native user gesture can take a '/' landing to /index.php.
-        // Never auto-submit a form, inject credentials, or force success by cookie name.
-        if ready && same_origin(&request.url, url) {
-            if let Err(e) = load(&view, url) { mutate(this, |s| s.result = Some(Err(e))); }
+        let Some((view, sheet, request, ready, cancelled)) = mutate(this, |s|
+            (s.view.clone(), s.sheet.clone(), s.request.clone(), s.finishes > 0,
+             s.cancel.is_cancelled())) else { return };
+        if cancelled || !ready { return; }
+        if request.done_when.manual {
+            let loading: bool = msg_send![&*view, isLoading];
+            if loading || !mutate(this, |s| s.page_ready).unwrap_or(false) { return; }
+            let Ok(page) = page_url(&view) else { return };
+            if !same_origin(&request.url, &page) { return; }
+            if let Some(url) = request.done_when.url_prefix.as_deref() {
+                if !same_origin(&request.url, url) { return; }
+                // This native gesture authorizes exactly the next navigation epoch.
+                // Refresh the configured index only AFTER the user finishes site steps.
+                mutate(this, |s| { s.confirm_next_navigation = true; s.confirmed_epoch = None; s.result = None; });
+                completion_prompt(&sheet, "正在刷新完成页并核对会话；不代表邮箱或内容权限已验证");
+                if let Err(e) = load(&view, url) {
+                    mutate(this, |s| { s.confirm_next_navigation = false; s.result = Some(Err(e)); });
+                }
+            } else {
+                // Cookie-only requests check the stable current page, still at this epoch.
+                mutate(this, |s| s.confirmed_epoch = Some(s.epoch));
+            }
+            return;
+        }
+        // Legacy behavior: native gesture can take '/' to the configured index.
+        if let Some(url) = request.done_when.url_prefix.as_deref() {
+            if same_origin(&request.url, url) {
+                if let Err(e) = load(&view, url) { mutate(this, |s| s.result = Some(Err(e))); }
+            }
         }
     }
     unsafe extern "C-unwind" fn action_policy(this: &AnyObject, _: Sel, _: *mut AnyObject,
@@ -389,6 +429,7 @@ mod native {
     unsafe extern "C-unwind" fn started(this: &AnyObject, _: Sel, _: *mut AnyObject, _: *mut AnyObject) {
         mutate(this, |s| {
             s.epoch = s.epoch.saturating_add(1);
+            s.confirmed_epoch = if std::mem::take(&mut s.confirm_next_navigation) { Some(s.epoch) } else { None };
             s.page_ready = false;
             s.reading = None;
             if s.result.as_ref().is_some_and(|r| r.is_ok()) { s.result = None; }
@@ -434,22 +475,24 @@ mod native {
             let mut state = cell.borrow_mut();
             let s = state.as_mut().filter(|s| s.id == id)?;
             Some((s.view.clone(), s.sheet.clone(), s.request.clone(), s.epoch,
-                s.finishes, s.page_ready, s.reading, s.result.take()))
+                s.finishes, s.page_ready, s.reading, s.confirmed_epoch, s.result.take()))
         });
-        let Some((view, sheet, request, epoch, finishes, ready, reading, result)) = snapshot
+        let Some((view, sheet, request, epoch, finishes, ready, reading, confirmed, result)) = snapshot
             else { return Ok(Some(Err(PluginError::cancelled()))); };
         let loading: bool = msg_send![&*view, isLoading];
         let page = page_url(&view).ok();
         if let Some(result) = result {
             match result {
-                Ok(done) if !loading && page.as_deref() == Some(done.final_url.as_str()) => return Ok(Some(Ok(done))),
+                Ok(done) if !loading && page.as_deref() == Some(done.final_url.as_str())
+                    && (!request.done_when.manual || confirmed == Some(epoch)) => return Ok(Some(Ok(done))),
                 Err(e) => return Ok(Some(Err(e))),
                 _ => (), // Navigation changed after the asynchronous cookie snapshot.
             }
         }
         let attached: *mut AnyObject = msg_send![&*sheet, presentingViewController];
         if attached.is_null() { return Ok(Some(Err(PluginError::cancelled()))); }
-        if loading || !ready || finishes < 2 || reading.is_some() { return Ok(None); }
+        if loading || !ready || finishes < 2 || reading.is_some()
+            || request.done_when.manual && confirmed != Some(epoch) { return Ok(None); }
         let Some(page) = page.filter(|page| same_origin(&request.url, page)
             && parse_target(page).is_ok_and(|url| request.matches_page(&url))) else { return Ok(None) };
         SESSION.with(|cell| {
@@ -493,7 +536,8 @@ mod native {
     unsafe fn cookie_reply(id: u64, epoch: u64, page: &str, array: *mut AnyObject) {
         let snapshot = SESSION.with(|cell| {
             let mut state = cell.borrow_mut();
-            let s = state.as_mut().filter(|s| s.id == id && s.epoch == epoch && s.reading == Some(epoch))?;
+            let s = state.as_mut().filter(|s| s.id == id && s.epoch == epoch && s.reading == Some(epoch)
+                && (!s.request.done_when.manual || s.confirmed_epoch == Some(epoch)))?;
             s.reading = None;
             Some((s.view.clone(), s.request.clone(), s.finishes, s.page_ready, s.cancel.clone()))
         });
@@ -516,12 +560,19 @@ mod native {
             Ok(can_complete(&request, finishes, page, &cookies)
                 .then(|| LoginCompletion { final_url: page.to_owned(), cookies }))
         })();
+        if request.done_when.manual && matches!(&result, Ok(None)) {
+            let sheet = SESSION.with(|cell| cell.borrow().as_ref()
+                .filter(|s| s.id == id && s.epoch == epoch).map(|s| s.sheet.clone()));
+            if let Some(sheet) = sheet {
+                completion_prompt(&sheet, "尚未满足会话条件，请在临时窗口重新登录后再点“完成”");
+            }
+        }
         SESSION.with(|cell| {
             if let Some(s) = cell.borrow_mut().as_mut().filter(|s| s.id == id && s.epoch == epoch) {
                 match result {
                     Ok(Some(done)) => s.result = Some(Ok(done)),
                     Err(e) => s.result = Some(Err(e)),
-                    Ok(None) => (),
+                    Ok(None) => { if s.request.done_when.manual { s.confirmed_epoch = None; } },
                 }
             }
         });
@@ -537,7 +588,7 @@ mod tests {
     fn request() -> LoginRequest {
         LoginRequest { url: "https://www.example.com/login.php".into(), title: None,
             done_when: LoginConditions { url_prefix: Some("https://www.example.com/index.php".into()),
-                cookie_names: vec!["CLIPSHARE".into()] }, timeout_sec: 300 }
+                cookie_names: vec!["CLIPSHARE".into()], manual: false }, timeout_sec: 300 }
     }
     fn cookie(domain: &str, host_only: bool, path: &str) -> Value {
         json!({"name":"CLIPSHARE", "value":"test-only", "domain":domain, "hostOnly":host_only,

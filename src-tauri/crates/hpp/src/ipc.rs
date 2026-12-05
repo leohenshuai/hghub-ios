@@ -247,7 +247,7 @@ pub async fn dispatch(
                     method,
                     crate::wire::Transfer::from_json(Value::Object(args)),
                     text(p, "requestId")?.into(),
-                    method == "auth.submit",
+                    matches!(method, "auth.submit" | "ui.submit"),
                 )
                 .await?.json()
         }

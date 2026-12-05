@@ -14,6 +14,8 @@
 
 当 `hg.env.features.includes("webview")` 为真时，`auth.getMethods` 可返回无 `form` 的网页登录方式。用户点击后，在 `auth.submit` 中调用 `hg.webview.open`，用 `doneWhen` 指定站点登录后的地址或 Cookie 名。若提供两种条件，两者都要满足。窗口完成后只返回 `finalUrl`，插件再用 `hg.http.fetch` 读取同源账号接口，按站点返回的用户 ID 和昵称生成 `UserProfile`。[参数与示例](../plugin-protocol/04-host-api.md#12-hgwebview可选)
 
+若站点还需邮箱确认等交互，检测 `webview.manual-completion` 后在 `doneWhen` 增加 `manual: true`（缺省仍自动完成）。用户点击原生“完成”才刷新配置的同源完成页并检查原 URL/Cookie 条件；不能用页面跳回 index 代替用户确认。新 iOS 窗口不种 Cookie，应提示重新登录。该 feature 还允许真实用户通过 `form.submit` 点击 `ui.submit` 打开手动确认页，普通 `call` 不获得此权限；`ui.submit` 不允许自动完成模式。旧宿主提示升级或外部确认，不得伪装验证成功。返回会话和账号昵称不等于邮箱已验证或内容权限已开放。
+
 宿主按插件和 HTTPS origin 隔离网页登录会话，并处理后续响应的 `Set-Cookie`。`hg.cookies.get/set` 只访问普通 Cookie，页面的 localStorage 留在临时视图中。重新打开账号区时，`auth.getProfile` 可通过同一接口恢复账号显示。登出时在 `finally` 调用 `hg.cookies.clear({ url })` 清理该站点的本地会话。
 
 ## 调用宿主

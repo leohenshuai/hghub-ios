@@ -5,7 +5,25 @@ export type DiagnosticSummary = { plugin: string; name: string; version?: string
 export type DiagnosticState = { plugin: string; name: string; version: string; enabled: boolean; running: boolean; error?: { code: string; message: string } | null; fault?: string | null };
 export type DiagnosticReport = { at: number; plugins: DiagnosticState[]; summary: DiagnosticSummary[]; events: DiagnosticEvent[] };
 
-type Check = { id: string; name: string; version: string; state: "ok" | "warn" | "bad" | "skip"; ms: number; steps: { name: string; ok: boolean; detail: string }[] };
+export type Check = { id: string; name: string; version: string; state: "ok" | "warn" | "bad" | "skip"; ms: number; steps: { name: string; ok: boolean; detail: string }[] };
+export function historicalCheckLabel(c: Check, currentVersion: string): string {
+  const result = ({ ok: "通过", warn: "有小问题", bad: "播不了", skip: "跳过" })[c.state];
+  return `历史体检：${result} · v${c.version}${c.version !== currentVersion ? `（旧插件版本 ${c.version}，需重新体检）` : "（非当前播放结论）"}`;
+}
+
+/** 只评价当前调用缓冲；历史体检不参与排序、计数或当前健康结论。 */
+export function currentDiagnosticHealth(s?: DiagnosticSummary, st?: DiagnosticState) {
+  if (st?.fault || st?.error) return { tone: "bad", text: st.fault ? "已停用（运行时故障）" : "加载失败" };
+  if (!s || !s.calls) return { tone: "idle", text: "暂无调用" };
+  const pf = s.playFailures || 0, plays = s.plays || 0;
+  if (pf && plays && pf / plays >= 0.5) return { tone: "bad", text: `播放失败 ${pf}/${plays}` };
+  const r = s.errors / s.calls;
+  if (r >= 0.5) return { tone: "bad", text: `失败率 ${Math.round(r * 100)}%` };
+  if (pf) return { tone: "warn", text: `播放失败 ${pf}${plays ? "/" + plays : ""} 次` };
+  if (r > 0 || (s.maxSiteMs ?? s.maxMs) > 20000) return { tone: "warn", text: r > 0 ? `失败 ${s.errors}/${s.calls}` : "响应偏慢" };
+  return { tone: "ok", text: "正常" };
+}
+
 const stamp = (at: number) => new Date(at).toLocaleString("zh-CN", { hour12: false });
 const time = (at: number) => new Date(at).toLocaleTimeString("zh-CN", { hour12: false });
 
@@ -46,7 +64,7 @@ export function formatDiagnosticReport(input: {
   const { report, logs, logErrors = {}, focusId } = input;
   const selected = report.plugins.filter(p => focusId ? p.plugin === focusId : p.enabled || report.summary.some(s => s.plugin === p.plugin));
   const lines = [`HGhub 诊断报告 ${stamp(report.at)}`, `App ${input.appVersion} · ${focusId ? "单源报告" : "全部源报告"}`,
-    "含体检、调用统计、媒体事件及插件日志；仅导出当前缓冲，不是完整历史。",
+    "历史体检为保存的当时结果；调用统计、事件和日志仅导出当前缓冲，不是完整历史，也不代表实时可播放性。",
     "每源最多保留最近200行插件日志和200条事件；常见凭据已尝试隐藏，分享前请检查。"];
   if (!selected.length) lines.push("\n当前没有符合范围的源。");
   for (const p of selected) {
@@ -56,8 +74,7 @@ export function formatDiagnosticReport(input: {
     if (p.error) lines.push(`加载：${p.error.code} ${p.error.message}`);
     const c = input.checks?.find(c => c.id === p.plugin);
     if (c) {
-      const stale = c.version !== p.version;
-      lines.push(`体检：${({ ok: "通过", warn: "有小问题", bad: "播不了", skip: "跳过" })[c.state]} · ${c.ms}ms${input.checkedAt ? " · " + stamp(input.checkedAt) : ""}${stale ? `（旧插件版本 ${c.version}，需重新体检）` : ""}`);
+      lines.push(`${historicalCheckLabel(c, p.version)} · ${c.ms}ms${input.checkedAt ? " · " + stamp(input.checkedAt) : ""}`);
       for (const step of c.steps) lines.push(`  ${step.ok ? "✓" : "✗"} ${step.name}${step.detail ? "：" + step.detail : ""}`);
     } else lines.push("体检：未记录");
     if (s) {

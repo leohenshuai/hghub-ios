@@ -110,7 +110,7 @@ export interface HostApi {
   codec: { base64Encode(data: string | Uint8Array, options?: { urlSafe?: boolean; pad?: boolean }): string; base64Decode(text: string): Uint8Array; hexEncode(data: string | Uint8Array): string; hexDecode(text: string): Uint8Array; utf8Encode(text: string): Uint8Array; utf8Decode(data: Uint8Array): string; decodeText(data: Uint8Array, charset: string): string };
   html: { parse(html: string): HtmlNode }; log: Record<"debug" | "info" | "warn" | "error", (...args: unknown[]) => void>;
   /** Native host retains the first-party login session. Read account data with same-origin http.fetch. */
-  webview?: { open(params: { url: string; title?: string; doneWhen: { urlPrefix?: string; cookieNames?: string[] }; timeoutSec?: number }): Promise<{ finalUrl: string }> };
+  webview?: { open(params: { url: string; title?: string; doneWhen: { urlPrefix?: string; cookieNames?: string[]; manual?: boolean }; timeoutSec?: number }): Promise<{ finalUrl: string }> };
   PluginError: new (code: ErrorCode, message?: string, options?: { retryAfterSec?: number; retryable?: boolean; details?: Json; cause?: unknown }) => Error & PluginFailure;
 }
 export type PluginFactory = (hg: HostApi) => Plugin | Promise<Plugin>;

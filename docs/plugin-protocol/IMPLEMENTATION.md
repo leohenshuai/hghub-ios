@@ -89,11 +89,13 @@
 - Android API 35 / WebView 110.0.5481.154.1 实测 `MULTI_PROFILE=false`、`GET_COOKIE_INFO=true`。`ProcessLoginIsolationTest` 保持主视图打开，先后绑定两个冷启动的同包登录进程，每次在创建 WebView 前设置随机数据目录后缀。两个会话从空状态开始，均能写入各自的标记。主视图在两次登录结束后均保留原值。测试服务仅进入 debug 构建。该测试覆盖串行登录。
 - Android API 37 模拟器此前通过默认视图与两个 AndroidX 临时 Profile 的同源隔离测试。
 
-Rust 网络层已实现按插件及 HTTPS origin 保存的宿主管理会话，覆盖普通罐兼容、同源代发、响应头隐藏、登出和在途换号。Rust 运行时仅向用户提交的认证表单开放登录窗口。QuickJS 离线测试通过原生适配器夹具验证了并发互斥、预算暂停与恢复、取消、窗口超时、完成地址校验和返回字段。
+Rust 网络层已实现按插件及 HTTPS origin 保存的宿主管理会话，覆盖普通罐兼容、同源代发、响应头隐藏、登出和在途换号。Rust 运行时仅向用户提交的认证表单开放默认登录窗口；手动完成模式的 UI 用户入口见下文。QuickJS 离线测试通过原生适配器夹具验证了并发互斥、预算暂停与恢复、取消、窗口超时、完成地址校验和返回字段。
 
 Windows 客户端使用独立的 WebView2 InPrivate 窗口，每次登录创建临时数据目录。Android 28 及以上且 WebView 支持 `GET_COOKIE_INFO` 时，客户端使用独立进程，在创建 WebView 前为本次登录设置数据目录后缀。这两端在原生适配器可用时声明 `webview`。无 `form` 的登录方式可由用户点击直接提交。
 
 iOS 已增加独立、非持久化 WKWebView 登录适配器：不复用 Tauri 配置、不注入应用消息桥，顶部显示起始 HTTPS 站点并提供关闭/完成按钮，Cookie 仅按同源及作用域移交宿主。只有运行时检测到所需平台 API 才声明 `webview`。**该 iOS 适配器尚未编译或真机验收**；站点账号最终仍必须由插件通过同源请求确认，不能把游客会话 Cookie 当作登录成功。
+
+iOS 增加可选 `webview.manual-completion` / `doneWhen.manual`：默认保留自动完成，显式手动模式需原生“完成”手势，仍校验原 URL/Cookie 条件及 epoch。支持该模式的 provider 允许真实 `form.submit` 用户动作从 `ui.submit` 打开手动窗口；普通 `call` 仍禁止。窗口不种入宿主已有 Cookie，用户须在独立临时窗口重新登录。JS prelude 能力注入与协议安全接线有 Node/静态检查；本轮未运行 Rust 编译/测试或 iOS 真机验收。会话交付不证明邮箱验证和内容权限。
 
 真实站点登录已在 Windows 和 Android 上由用户手动验证。Windows 登录窗口在独立 STA 线程中运行，顶部显示当前站点和“关闭”按钮。点击该按钮或标题栏的 × 时，宿主在销毁视图前读取当前地址和 Cookie，按 `doneWhen` 判定完成或取消。Android API 35 / WebView 110 模拟器保留数据重装后，插件账号区仍能通过同源请求显示账号昵称和“退出登录”。
 

@@ -29,8 +29,8 @@ type Detail = { id?: string; title?: string; playlists?: { id: string; episodes?
 type Playback = { streams?: { url: string; format?: string; kind?: string; headers?: Record<string, string>; transforms?: Record<string, { type?: string; name?: string } | null> }[] };
 
 /**
- * 在 App 里体检一个源：分类 → 列表 → 详情 → 解析播放 → 真实请求视频流首个分片。
- * 用的是 App 自己的网络与插件运行时，所以结论与实际观看一致（这正是云端体检做不到的）。
+ * 在 App 里体检一个源：分类 → 列表 → 详情 → 解析播放 → 探测流地址。
+ * 记录当时本机网络与插件版本下的结果；探针不等于播放器解码验收，也不保证稍后仍可播放。
  */
 export async function checkPlugin(p: InstalledPlugin, signal?: AbortSignal): Promise<CheckResult> {
   const t0 = Date.now();

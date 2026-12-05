@@ -247,6 +247,7 @@ impl PluginManager {
     fn requirements(&self, meta: &Meta) -> Result<()> {
         for r in &meta.requires {
             let supported = match r.r#type.as_str() {
+                "feature" if r.name == "webview.manual-completion" => self.web_login.as_ref().is_some_and(|p| p.supports_manual_completion()),
                 "feature" if r.name == "webview" => self.web_login.is_some(),
                 "api" if r.name == "webview.open" => self.web_login.is_some(),
                 "feature" => r.name == "charset.legacy",
@@ -754,7 +755,8 @@ impl PluginManager {
                 method.into(),
                 params,
                 meta.budget(method),
-                user_auth && method == "auth.submit",
+                user_auth && (method == "auth.submit" || method == "ui.submit"
+                    && self.web_login.as_ref().is_some_and(|p| p.supports_manual_completion())),
             )
             .await
             .map_err(|mut e| {
