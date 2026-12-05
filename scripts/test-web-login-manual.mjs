@@ -57,11 +57,58 @@ await test('原生确认仅点击后刷新 index；轮询及 Cookie 回调双重
   assert.match(ios, /s.request.done_when.manual \{ s.confirmed_epoch = None/);
   assert.match(ios, /独立临时窗口，请重新登录/);
 });
+// Execute only the source-extracted, simple boolean gates (not Rust or WebKit).
+// Fail closed if the gate syntax changes beyond this deliberately tiny subset.
+function navigationGate(expression, values) {
+  const js = expression.replace(/request\.done_when\.manual/g, 'manual')
+    .replace(/reading\.is_some\(\)/g, 'reading')
+    .replace(/Some\(epoch\)/g, 'epoch');
+  const tokens = js.match(/[A-Za-z_]+|\d+|&&|\|\||!=|>=|<=|[!<>()>]/g) || [];
+  assert.equal(tokens.join(''), js.replace(/\s/g, ''), 'unsupported navigation gate syntax');
+  for (const token of tokens.filter(t => /^[A-Za-z_]+$/.test(t))) {
+    assert.ok(Object.hasOwn(values, token), `unsupported gate variable: ${token}`);
+  }
+  return Function(...Object.keys(values), `"use strict";return (${js});`)(...Object.values(values));
+}
+const completionGate = ios.match(/^[ \t]+([^\n;{}]+?)\s*&& same_origin\(&request\.url, page\)/m)?.[1]?.trim();
+const pollGate = ios.match(/if (loading \|\| !ready [^{]+)\{ return Ok\(None\); \}/)?.[1]?.trim();
+assert.ok(completionGate && pollGate, 'native navigation gates must be extractable');
+function nativeGates(overrides = {}) {
+  const values = { manual: true, finishes: 1, loading: false, ready: true, reading: false, confirmed: 1, epoch: 1, ...overrides };
+  return {
+    readsCookies: !navigationGate(pollGate, values),
+    acceptsNavigationCount: navigationGate(completionGate, values),
+  };
+}
+await test('Cookie-only AJAX 登录：首个稳定页经当前 epoch 确认即可读取并完成', () => {
+  assert.deepEqual(nativeGates(), { readsCookies: true, acceptsNavigationCount: true });
+});
+await test('自动模式仍需至少两次完整导航，手动模式也不能在首次完成前通过', () => {
+  assert.deepEqual(nativeGates({ manual: false }), { readsCookies: false, acceptsNavigationCount: false });
+  assert.deepEqual(nativeGates({ manual: false, finishes: 2 }), { readsCookies: true, acceptsNavigationCount: true });
+  assert.deepEqual(nativeGates({ finishes: 0 }), { readsCookies: false, acceptsNavigationCount: false });
+});
+await test('手动首屏未确认、旧 epoch、加载中、未稳定和读取中均不得再读 Cookie', () => {
+  for (const state of [{ confirmed: null }, { epoch: 2 }, { loading: true }, { ready: false }, { reading: true }]) {
+    assert.equal(nativeGates(state).readsCookies, false, JSON.stringify(state));
+  }
+});
+await test('URL+Cookie 按钮仍刷新下一 epoch；缺 Cookie 后清授权；取消及旧回调仍拒绝', () => {
+  assert.deepEqual(nativeGates({ finishes: 2, epoch: 2, confirmed: 2 }), { readsCookies: true, acceptsNavigationCount: true });
+  const finish = ios.slice(ios.indexOf('fn finish(this:'), ios.indexOf('fn action_policy'));
+  assert.match(finish, /if let Some\(url\) = request.done_when.url_prefix.as_deref\(\)/);
+  assert.match(finish, /confirm_next_navigation = true[\s\S]*load\(&view, url\)/);
+  const reply = ios.slice(ios.indexOf('unsafe fn cookie_reply('));
+  assert.match(reply, /s.id == id && s.epoch == epoch && s.reading == Some\(epoch\)/);
+  assert.match(reply, /s.confirmed_epoch == Some\(epoch\)/);
+  assert.match(reply, /if cancel.is_cancelled\(\) \|\| !ready \{ return; \}/);
+  assert.match(reply, /Ok\(None\) => \{ if s.request.done_when.manual \{ s.confirmed_epoch = None;/);
+});
 await test('原 origin、Cookie 作用域/有效期与完成双条件不放宽', () => {
   for (const guard of ['start.scheme() == "https" && start.origin() == page.origin()',
     'host == domain || !host_only && host.ends_with(&format!(".{domain}"))',
     'path.ends_with(\'/\') || page.path().as_bytes().get(path.len()) == Some(&b\'/\')',
-    '(!secure || page.scheme() == "https")', 'expiry > now', 'finishes > 1 && same_origin(&request.url, page)',
+    '(!secure || page.scheme() == "https")', 'expiry > now', '&& same_origin(&request.url, page)',
     'request.matches_page(&page)', 'request.matches_cookies(cookies)']) assert.ok(ios.includes(guard), guard);
   for (const guard of ['nonPersistentDataStore', 'setUserContentController:', 's.id == id && s.epoch == epoch', 'cancel.is_cancelled()', 'page_url(&view).ok().as_deref() != Some(page)', 'cookie_matches(page, &cookie, now)', 'setNavigationDelegate: std::ptr::null_mut']) assert.ok(ios.includes(guard), guard);
   assert.ok(!ios.includes('setCookie:'));

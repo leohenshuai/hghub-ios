@@ -36,8 +36,9 @@ fn cookie_matches(page: &str, cookie: &Value, now: u64) -> bool {
 
 fn can_complete(request: &LoginRequest, finishes: u64, page: &str, cookies: &[Value]) -> bool {
     // The initial guest page often creates CLIPSHARE. It is NOT proof of login.
-    // Require a subsequent finished main-frame navigation AND both host conditions.
-    finishes > 1 && same_origin(&request.url, page)
+    // Automatic mode requires a subsequent finished main-frame navigation.
+    // Manual mode may use the first stable page; the caller enforces epoch confirmation.
+    (finishes > 1 || request.done_when.manual && finishes > 0) && same_origin(&request.url, page)
         && parse_target(page).is_ok_and(|page| request.matches_page(&page))
         && request.matches_cookies(cookies)
 }
@@ -491,7 +492,7 @@ mod native {
         }
         let attached: *mut AnyObject = msg_send![&*sheet, presentingViewController];
         if attached.is_null() { return Ok(Some(Err(PluginError::cancelled()))); }
-        if loading || !ready || finishes < 2 || reading.is_some()
+        if loading || !ready || finishes < 1 || !request.done_when.manual && finishes < 2 || reading.is_some()
             || request.done_when.manual && confirmed != Some(epoch) { return Ok(None); }
         let Some(page) = page.filter(|page| same_origin(&request.url, page)
             && parse_target(page).is_ok_and(|url| request.matches_page(&url))) else { return Ok(None) };

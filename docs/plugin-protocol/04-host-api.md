@@ -372,6 +372,7 @@ hg.webview.open(params: {
   打开期间暂停本次调用的剩余预算，`ctx.deadline` 动态为 `null`，关闭后按剩余预算恢复。用户离开、取消与应用挂起仍可结束该调用并关闭视图。
 - `manual` 缺省或 `false` 时保留原自动完成行为。`true` 必须先检测 `hg.env.features.includes("webview.manual-completion")`；当前仅通过原生能力检测的 iOS provider 宣告支持，不支持的平台收到手动请求会抛 `UNSUPPORTED`，不得静默退回自动完成。
   手动模式即使页面已满足 URL/Cookie 条件也不会自动关闭。用户先完成登录、邮箱确认等站点步骤，再点击原生“完成”；有 `urlPrefix` 时此按钮才刷新该同源完成页（例如 `/index.php`），随后仍核对原 origin、完整路径段和全部 Cookie 条件。原生授权仅属于当前/此次按钮触发的下一导航 epoch；旧 Cookie 回调、取消和后续导航不得复用授权。未满足条件保留窗口，需要重登后再点“完成”。
+  手动模式仅给出 `cookieNames` 时，初始主框架已加载完成且页面稳定后，点击原生“完成”即可在当前 epoch 核对 Cookie；支持 AJAX 登录后不再整页导航的流程，无需强制第二次主框架导航。仍须满足同源和 Cookie 条件，不能跳过当前 epoch 的原生确认；iOS 自动模式保留至少两次主框架加载完成的保护。
   iOS 每次使用 fresh `nonPersistentDataStore`，不注入已有 Cookie；必须提示用户在临时窗口重新登录再确认，不扩大 Cookie 导入范围。网页流程返回只证明约定会话条件成立，不证明邮箱已验证或内容权限已解锁；插件仍需读取同源账号接口并明确未确认状态。
 - 同一插件同时至多一个网页视图。HGhub 只允许用户经宿主 `form.submit` 提交的 `auth.submit` 打开；支持 `webview.manual-completion` 时，同样由用户点击提交的 `ui.submit` 可用于账号确认，但必须设置 `manual: true`。普通 `call`、后台/工厂调用及其它入口仍抛 `UNSUPPORTED`。窗口已打开时，同一插件的第二次打开请求抛 `RATE_LIMITED`。
 
