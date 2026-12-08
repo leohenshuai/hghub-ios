@@ -57,7 +57,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   useEffect(()=>setSubtitle(media?.playback.subtitles?.filter(t=>t.format==="vtt").findIndex(t=>t.default)??-1),[playKey]);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [vsize, setVsize] = useState({ w: 0, h: 0 });
+  const [videoSize, setVideoSize] = useState<{ key: string; w: number; h: number } | null>(null);
   const [buffered, setBuffered] = useState(0);
   const [playback, setPlayback] = useState<{ key: string; phase: 'loading' | 'playing' | 'paused' }>({ key: playKey, phase: 'loading' });
   const phase = preparing || playback.key !== playKey ? 'loading' : playback.phase;
@@ -130,7 +130,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [scrub, setScrub] = useState<{ pct: number; target: number } | null>(null);
   const scrubTarget = useRef<number | null>(null);
   /* 竖屏下横屏视频适应模式 + 双指无级缩放/平移 */
-  const [portraitFit, setPortraitFit] = useState<"contain" | "cover">("contain");
+  const [portraitCoverKey, setPortraitCoverKey] = useState<string | null>(null);
+  const portraitCover = portraitCoverKey === playKey;
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0, gesturing: false });
   const swipe = useVerticalSwipe(!isDesktop && active && !controlsLocked && !panel && zoom.scale <= 1.05, preview ? onPrevious : onPreviousEpisode, preview ? onNext : onNextEpisode);
   const pinchRef = useRef<{
@@ -148,8 +149,10 @@ export default function Feed({media, position, active=true, preparing=false, err
   const effRate = holdSpeed || speedLock ? 2 : rate;
   /* 进度条显示百分比（拖动时用拖动值） */
   const barProgress = barPct ?? (duration ? time / duration : 0);
-  /* 是否为横屏视频（16:9 等宽大于高） */
-  const isLandscapeVideo = vsize.w > vsize.h && vsize.h > 0;
+  // 切片时只使用当前播放会话的尺寸；未知尺寸先完整显示。
+  const currentSize = videoSize?.key === playKey ? videoSize : null;
+  const isLandscapeVideo = currentSize !== null && currentSize.w > currentSize.h;
+  const isPortraitVideo = currentSize !== null && currentSize.w < currentSize.h;
 
   /* 借鉴 stclock1988/hghub-ios (PlayerView.swift keepPlayingThroughTransition)：
      iOS 在横竖屏几何旋转或全屏视图层级切换期间，系统底层 AVPlayer / WebKit 视频层可能被短暂挂起暂停。
@@ -200,9 +203,10 @@ export default function Feed({media, position, active=true, preparing=false, err
   /* 进入 / 退出全屏：对横屏视频直接调用原生屏幕方向切换，让手机系统界面真正横过来 */
   const enterFs = useCallback(() => {
     keepPlayingThroughTransition();
+    if (isLandscapeVideo) setZoom({ scale: 1, x: 0, y: 0, gesturing: false });
     setClean(false);
     setFs(true);
-  }, [setClean, setFs, keepPlayingThroughTransition]);
+  }, [isLandscapeVideo, setClean, setFs, keepPlayingThroughTransition]);
 
   const exitFs = useCallback(() => {
     keepPlayingThroughTransition();
@@ -222,7 +226,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };
   const onTimeTick=(t:number)=>{ if(!barScrub.current && gesture.current?.mode!=="scrub")setTime(t); onPosition(t,videoRef.current?.el()?.duration); };
   const onDurationTick=(d:number)=>setDuration(d);
-  useEffect(()=>{setTime(position);setDuration(0);setErr("");setZoom({scale:1,x:0,y:0,gesturing:false});},[playKey]);
+  useEffect(()=>{setTime(position);setDuration(0);setErr("");setPortraitCoverKey(null);setZoom({scale:1,x:0,y:0,gesturing:false});},[playKey]);
   useEffect(()=>()=>{clearTapTimer();if(activeRef.current){store.setClean(false);store.setFs(false);}},[]);
   useEffect(()=>{videoRef.current?.rate(effRate);},[effRate,playKey]);
   useEffect(()=>{if(!panel || !active)return;return registerBackHandler(()=>{setPanel(null);return true;},10);},[panel,active]);
@@ -543,11 +547,9 @@ export default function Feed({media, position, active=true, preparing=false, err
     } catch { toast("画中画开启失败", "info"); }
   };
 
-  const effectiveFit: "contain" | "cover" = isDesktop
-    ? "contain"
-    : isLandscapeVideo
-      ? (fs || vpLandscape ? "contain" : portraitFit)
-      : (vpLandscape ? "contain" : "cover");
+  const effectiveFit = !isDesktop && !vpLandscape && (
+    isPortraitVideo || (isLandscapeVideo && !fs && portraitCover)
+  ) ? "cover" : "contain";
 
   return (
     <div className="hg-swipe-viewport absolute inset-0 overflow-hidden bg-black">
@@ -604,7 +606,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                       onClick={() => { if (isDesktop) videoRef.current?.toggle(); }}
                       onTime={onTimeTick}
                       onDuration={onDurationTick}
-                      onSize={(w, h) => setVsize({ w, h })}
+                      onSize={(w, h) => setVideoSize({ key: playKey, w, h })}
                       onPlaying={() => { setPhase('playing'); setErr(""); onPlaying?.(); }}
                       onPause={() => { setPhase('paused'); onStopped?.(); }}
                       onWaiting={() => { setPhase('loading'); onWaiting?.(); }}
@@ -771,15 +773,15 @@ export default function Feed({media, position, active=true, preparing=false, err
                         onClick={() => {
                           if (zoom.scale > 1.05) {
                             setZoom({ scale: 1, x: 0, y: 0, gesturing: false });
-                            setPortraitFit("contain");
+                            setPortraitCoverKey(null);
                           } else {
-                            setPortraitFit((f) => (f === "contain" ? "cover" : "contain"));
+                            setPortraitCoverKey((key) => key === playKey ? null : playKey);
                           }
                         }}
                         className="hg-chip-strong backdrop-blur-md px-3 h-7 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 pressable elev-1">
                         {zoom.scale > 1.05
                           ? `还原缩放 (${zoom.scale.toFixed(1)}x)`
-                          : portraitFit === "contain"
+                          : !portraitCover
                             ? "放大铺满"
                             : "完整适应"}
                       </button>
