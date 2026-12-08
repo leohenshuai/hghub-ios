@@ -27,6 +27,8 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+const MAX_SESSIONS: usize = 64;
+const MAX_IMAGE_SESSIONS: usize = 48;
 static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
@@ -332,7 +334,11 @@ impl PluginManager {
             urls.push(format!("{base}/hpp/{id}/{index}"));
         }
         let mut all = self.sessions.sessions.lock().unwrap();
-        if all.len() >= 64 {
+        // Leave room for playback even when many image batches remain open.
+        // Preloaded and paused playback still have refresh input.
+        if all.len() >= MAX_SESSIONS
+            || all.values().filter(|s| s.refresh_input.is_none()).count() >= MAX_IMAGE_SESSIONS
+        {
             return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
         }
         all.insert(id.clone(), session);
@@ -687,7 +693,7 @@ impl PluginManager {
         playback["subtitles"] = json!(subtitles);
         playback.as_object_mut().unwrap().remove("streams");
         let mut all = self.sessions.sessions.lock().unwrap();
-        if replacement.is_none() && all.len() >= 64 {
+        if replacement.is_none() && all.len() >= MAX_SESSIONS {
             return Err(PluginError::new(
                 "RATE_LIMITED",
                 "媒体会话数量超限，请关闭闲置播放",

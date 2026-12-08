@@ -21,34 +21,42 @@ jobs:
           cache: pnpm
 
       - name: 安装依赖
+        id: dependencies
         run: pnpm install --frozen-lockfile
 
       # 与 package.json 的 build 脚本保持一致的类型检查部分（不含 vite build）
       - name: 类型检查
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
-          pnpm exec tsc --noEmit
-          pnpm exec tsc --project tsconfig.tests.json
+          status=0
+          pnpm exec tsc --noEmit || status=1
+          pnpm exec tsc --project tsconfig.tests.json || status=1
+          exit "$status"
 
       # 只跑可独立运行的 node 单元测试；scripts/test-plugins.mjs 是
       # Windows + Edge + dev_host 的集成测试，不在 ubuntu CI 里跑。
       - name: Node 单元测试
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
-          node scripts/test-app-updates.mjs
-          node scripts/test-next-episode.mjs
-          node scripts/test-playback-state.mjs
-          node scripts/test-media-capabilities.mjs
-          node scripts/test-diagnostic-transfer.mjs
-          node scripts/test-feed-source-mix.mjs
+          status=0
+          for test in app-updates next-episode playback-state media-capabilities diagnostic-transfer feed-source-mix library-cover-batches; do
+            node "scripts/test-$test.mjs" || status=1
+          done
+          exit "$status"
 
       # 工具链版本与 Cargo.toml 的 rust-version = "1.90" 对齐，不再用浮动 stable
       - uses: dtolnay/rust-toolchain@master
+        id: rust
+        if: ${{ !cancelled() }}
         with:
           toolchain: "1.90"
 
       - uses: swatinem/rust-cache@v2
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         with:
           workspaces: src-tauri/crates/hpp -> target
           key: ci-hpp-test
 
       - name: hpp crate 测试
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml
