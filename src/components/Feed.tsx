@@ -218,7 +218,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   useEffect(() => {
     if (isDesktop || preview || !active || !fs || !isLandscapeVideo) return;
     let live = true;
-    void setMobileOrientation(true).catch(() => { if (live) setHint("无法切换屏幕方向，请重试"); });
+    void setMobileOrientation(true).catch((error: unknown) => { if (live) setHint(error instanceof Error ? error.message : typeof error === "string" ? error : "无法切换屏幕方向，请手动转动设备"); });
     return () => { live = false; void setMobileOrientation(false).catch(() => {}); };
   }, [isDesktop, preview, active, fs, isLandscapeVideo]);
 
