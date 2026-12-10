@@ -39,7 +39,7 @@ jobs:
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
           status=0
-          for test in app-updates next-episode playback-state media-capabilities diagnostic-transfer diagnostic-history web-login-manual orientation feed-source-mix library-cover-batches; do
+          for test in app-updates next-episode playback-state media-capabilities diagnostic-transfer diagnostic-history web-login-manual orientation player-controls feed-source-mix library-cover-batches; do
             node "scripts/test-$test.mjs" || status=1
           done
           exit "$status"

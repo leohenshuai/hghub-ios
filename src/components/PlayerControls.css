@@ -1,0 +1,51 @@
+/* Full mobile playback shares one control surface in both orientations. */
+.mode-full .hg-full-mobile-controls {
+  position: absolute; inset: 0; z-index: 25; color: #fff;
+  pointer-events: none; transition: opacity .2s;
+}
+.mode-full .hg-full-mobile-controls.is-hidden { opacity: 0; visibility: hidden; }
+.mode-full .hg-full-mobile-controls .hg-mobile-transport {
+  position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: 28px;
+}
+.mode-full .hg-full-mobile-controls button {
+  pointer-events: auto; min-width: 44px; min-height: 44px;
+  color: #fff; border-radius: 12px; touch-action: manipulation;
+}
+.mode-full .hg-full-mobile-controls button:disabled { opacity: .35; cursor: default; }
+.mode-full .hg-full-mobile-controls button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.mode-full .hg-full-mobile-controls .hg-mobile-transport button {
+  position: relative; width: 56px; height: 56px; display: grid; place-items: center;
+  background: rgba(0,0,0,.55); border-radius: 50%;
+}
+.mode-full .hg-full-mobile-controls .hg-mobile-transport span { font-size: 36px; line-height: 1; }
+.mode-full .hg-full-mobile-controls .hg-mobile-transport small { position: absolute; font-size: 11px; top: 23px; }
+.mode-full .hg-full-mobile-controls .hg-mobile-transport .hg-mobile-play { width: 66px; height: 66px; }
+.mode-full .hg-full-mobile-controls .hg-mobile-control-bottom {
+  position: absolute; inset: auto 0 0; pointer-events: auto;
+  padding: 30px max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(transparent, rgba(0,0,0,.68) 22%, rgba(0,0,0,.8));
+}
+.mode-full .hg-full-mobile-controls .desktop-seek { height: 44px; }
+.mode-full .hg-full-mobile-controls .desktop-seek input { height: 44px; }
+.mode-full .hg-full-mobile-controls .desktop-seek-track { height: 4px; background: #ffffff38; }
+.mode-full .hg-full-mobile-controls .desktop-seek-buffer { background: #ffffff60; }
+.mode-full .hg-full-mobile-controls .desktop-seek-played { background: #fff; }
+.mode-full .hg-full-mobile-controls .desktop-seek:focus-within { outline: 2px solid #fff8; border-radius: 8px; }
+.mode-full .hg-full-mobile-controls .hg-mobile-control-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.mode-full .hg-full-mobile-controls .hg-mobile-control-row button { display: flex; justify-content: center; align-items: center; gap: 5px; width: 100%; height: 44px; font-size: 12px; }
+.mode-full .hg-full-mobile-controls .player-speed-slot { order: initial; }
+.mode-full .hg-full-mobile-controls .player-speed-menu { max-height: min(300px, 60dvh); overflow-y: auto; z-index: 1; }
+.mode-full .hg-full-mobile-controls .player-speed-menu button { min-height: 44px; height: 44px; justify-content: space-between; }
+.mode-full .hg-full-mobile-controls.is-hidden, .mode-full .hg-full-mobile-controls.is-hidden * { pointer-events: none; }
+.hg-player-ui.hg-mobile-full .hg-watch-heading { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+.hg-player-ui.hg-mobile-full .hg-watch-heading > button { min-width: 44px; min-height: 44px; }
+.hg-player-ui.hg-mobile-full .hg-player-sheet button, .hg-player-ui.hg-mobile-full .hg-player-sheet select { min-height: 44px; min-width: 44px; }
+.hg-player-ui.hg-mobile-full .playback-unlock { right: max(12px, env(safe-area-inset-right, 0px)); color: #fff; background: #0009; }
+@media (orientation: landscape) and (min-width: 600px) {
+  .mode-full .hg-full-mobile-controls .hg-mobile-control-row { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .mode-full .hg-full-mobile-controls .hg-mobile-control-bottom { padding-top: 16px; }
+  .mode-full .hg-full-mobile-controls .hg-mobile-transport { top: 40%; }
+}
+@media (prefers-reduced-motion: reduce) { .mode-full .hg-full-mobile-controls { transition: none; } }
+.mode-full .hg-full-mobile-controls .player-speed-menu { touch-action: pan-y; overscroll-behavior: contain; }
