@@ -119,6 +119,11 @@ if (!process.argv.includes('--logic-only')) {
   find('快退 10 秒').props.onClick(); assert.equal(calls.at(-1),0);
   props={...props,time:97}; tree=c.render(); find('快进 10 秒').props.onClick(); assert.equal(calls.at(-1),99.85);
   find('暂停').props.onClick(); assert.equal(calls.at(-1),'toggle');
+  props={...props,paused:true};tree=c.render();
+  assert.equal(nodes(tree).filter(n=>n.props['aria-label']==='播放').length,1);
+  props={...props,paused:false};tree=c.render();
+  assert.equal(find('上一集'),undefined); assert.equal(find('下一集'),undefined);
+  props={...props,showEpisodeNavigation:true};tree=c.render();
   assert.equal(find('上一集').props.disabled,true); assert.equal(find('下一集').props.disabled,true);
   props={...props,onPrevious:()=>calls.push('previous'),onNext:()=>calls.push('next'),onEpisodes:()=>calls.push('episodes')};tree=c.render();
   for (const [label,expected] of [['上一集','previous'],['下一集','next'],['选集','episodes'],['静音','mute'],['全屏','fullscreen'],['更多','more']]) {
@@ -144,7 +149,7 @@ if (!process.argv.includes('--logic-only')) {
     setMuted(v){this.muted=typeof v==='function'?v(this.muted):v;}, setVolume(v){this.volume=v;},
     setClean(v){appStore.clean=typeof v==='function'?v(appStore.clean):v;},setFs(v){appStore.fs=v;}};
   const doc={addEventListener(){},removeEventListener(){},querySelector(){return null;},pictureInPictureEnabled:false};
-  const environment={isMobile:true};
+  const environment={isMobile:true,platform:"ios"};
   const feedOutput=ts.transpileModule(await fs.readFile('src/components/Feed.tsx','utf8'),{
     compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},reportDiagnostics:true,
   });
@@ -169,6 +174,9 @@ if (!process.argv.includes('--logic-only')) {
   let feedTree=f.render(()=>feedExports.default(feedProps));
   const ofType=type=>nodes(feedTree).find(n=>n.type===type);
   const surface=()=>nodes(feedTree).find(n=>n.props.className?.includes('hg-player-ui'));
+  assert.equal(ofType("VideoSurface").props.nativeAutoplay,false);
+  assert.equal(ofType("VideoSurface").props.autoPlay,true);
+  assert.equal(nodes(feedTree).filter(n=>n.props["aria-label"]==="播放").length,0);
   const nativeVideo={paused:false,ended:false,duration:100,seekable:{length:1}};
   ofType('VideoSurface').props.ref.current={el:()=>nativeVideo,rate:r=>mediaCalls.push(['rate',r]),toggle:()=>mediaCalls.push(['toggle']),seek:t=>mediaCalls.push(['seek',t]),play:()=>mediaCalls.push(['play'])};
   ofType('VideoSurface').props.onDuration(100);ofType('VideoSurface').props.onPlaying();feedTree=f.render();
@@ -188,7 +196,7 @@ if (!process.argv.includes('--logic-only')) {
   assert.equal(nodes(feedTree).filter(n=>n.props.children?.includes?.('画中画')).length,0);
   // The same VideoSurface and one PlayerControls remain mounted across orientation changes.
   appStore.fs=true;feedTree=f.render();assert.equal(nodes(feedTree).filter(n=>n.type==='PlayerControls').length,1);assert.equal(ofType('PlayerControls').props.fullscreen,true);assert.ok(ofType('VideoSurface'));
-  feedProps={...feedProps,mode:'preview'};feedTree=f.render();assert.equal(ofType('PlayerControls'),undefined);assert.ok(nodes(feedTree).some(n=>n.props.className==='hg-preview-actions'));
+  feedProps={...feedProps,mode:'preview'};feedTree=f.render();assert.equal(ofType('PlayerControls'),undefined);assert.equal(ofType('VideoSurface').props.nativeAutoplay,true);assert.ok(nodes(feedTree).some(n=>n.props.className==='hg-preview-actions'));
   f.unmount();
   console.log('PASS Feed single/double taps, long-press speed lock/manual override, lock/unlock, menu visibility, orientation reuse and preview isolation');
   console.log('PASS rendered mobile and desktop controls, skip/episode bounds, six speeds, menu hold, event isolation and hidden inert state');

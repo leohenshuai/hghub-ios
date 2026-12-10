@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setMobileOrientation } from "../orientation";
-import { isMobile } from "../environment";
+import { isMobile, platform } from "../environment";
 import { fmtTime } from "../format";
 import { useStore } from "../store";
 import { PlaybackWindowActions } from "./DesktopChrome";
@@ -145,6 +145,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const mobileControls = usePlayerControlsVisibility(mobileFull, phase === "playing",
     !!panel || controlsBusy || gestureActive || !active || controlsLocked, playKey + ":" + fs);
   const clean = mobileFull ? !mobileControls.visible : store.clean;
+  const episodeName = /^\d+(?:\.\d+)?$/.test(episodeLabel) ? `第 ${episodeLabel} 集` : episodeLabel;
+  const mobileTitleMeta = [episodeCount > 1 ? episodeName : author, qualityLabel].filter(Boolean).join(" · ");
   const wake = () => { if (isDesktop) desktopWake(); else mobileControls.wake(); };
   const [seekable, setSeekable] = useState(false);
   const updateSeekable = () => {
@@ -272,7 +274,7 @@ export default function Feed({media, position, active=true, preparing=false, err
         {panels.playback && <button onClick={()=>setPanel("playback")}><ISettings size={22}/>画质与线路</button>}
         {panels.comments && <button onClick={()=>setPanel("comments")}><ICommentF size={22}/>评论</button>}
       </div>
-      <label>播放速度<select aria-label="播放速度" value={rate} onChange={e=>selectRate(Number(e.target.value))}>{[.5,.75,1,1.25,1.5,2].map(v=><option key={v} value={v}>{v}×{v===1?" · 正常":""}</option>)}</select></label>
+      {!mobileFull && <label>播放速度<select aria-label="播放速度" value={rate} onChange={e=>selectRate(Number(e.target.value))}>{[.5,.75,1,1.25,1.5,2].map(v=><option key={v} value={v}>{v}×{v===1?" · 正常":""}</option>)}</select></label>}
       <label>音量<input aria-label="音量" type="range" min="0" max="1" step=".01" value={muted?0:volume} onChange={e=>{setMuted(false);setVolume(Number(e.target.value));}}/></label>
       {playUrl && document.pictureInPictureEnabled && <button onClick={()=>{setPanel(null);void togglePip();}}><IPip size={19}/>画中画</button>}
       <button onClick={()=>{setPanel(null);lockControls();}}><ILockF size={18}/>锁定播放控制</button>
@@ -577,6 +579,9 @@ export default function Feed({media, position, active=true, preparing=false, err
                       media={media!} position={position}
                       poster={fs ? undefined : posterUrl}
                       autoPlay
+                      // In Low Power Mode, WebKit adds a start button for the autoplay attribute.
+                      // VideoSurface still attempts play() when metadata is ready.
+                      nativeAutoplay={platform !== "ios" || preview}
                       active={active}
                       
                       muted={muted}
@@ -620,7 +625,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                       </button>
                     </div>
                   )}
-                  {waiting && !err && !paused && (
+                  {waiting && !err && !paused && !mobileFull && (
                     <div role="status" aria-label="正在加载视频" className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"><div className="w-9 h-9 spinner" /></div>
                   )}
                   {err && (
@@ -711,7 +716,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                 onPointerDown={e=>{if(!isDesktop)e.stopPropagation();}} onTouchStart={e=>{if(!isDesktop)e.stopPropagation();}}
                 onMouseDown={e=>{if(isDesktop&&e.button===0&&!(e.target as HTMLElement).closest("button,input,select,a")){e.preventDefault();const win=getCurrentWindow();void (e.detail===2?win.toggleMaximize():win.startDragging()).catch(()=>{});}}}>
                 {onBack&&<button aria-label="返回" onClick={onBack}><IBack size={22}/></button>}
-                <div className="hg-watch-title"><h1>{title}</h1><p>{episodeLabel ? `${/^第/.test(episodeLabel)?episodeLabel:`第 ${episodeLabel} 集`}${episodeCount?` / 共 ${episodeCount} 集`:""}` : author}{qualityLabel ? ` · ${qualityLabel}` : ""}</p></div>
+                <div className="hg-watch-title"><h1>{title}</h1><p>{mobileFull ? mobileTitleMeta : <>{episodeLabel ? `${/^第/.test(episodeLabel)?episodeLabel:`第 ${episodeLabel} 集`}${episodeCount?` / 共 ${episodeCount} 集`:""}` : author}{qualityLabel ? ` · ${qualityLabel}` : ""}</>}</p></div>
                 {isDesktop&&store.watching&&<PlaybackWindowActions/>}
               </header>}
             </section>
@@ -722,13 +727,14 @@ export default function Feed({media, position, active=true, preparing=false, err
       {/* 完整播放页：横竖屏复用，桌面保留原有布局 */}
       {!preview && (
         <PlayerControls
-          paused={paused} time={time} duration={duration} buffered={buffered} rate={isDesktop ? rate : effRate}
+          paused={paused} waiting={waiting && !!playUrl && !err} time={time} duration={duration} buffered={buffered} rate={isDesktop ? rate : effRate}
           muted={muted} volume={volume} theater={theater} fullscreen={isDesktop ? fullscreen : fs}
           visible={active && !controlsLocked && (isDesktop ? !idle || paused || !!panel : !clean)}
           onBusyChange={isDesktop ? undefined : setControlsBusy} onActivity={isDesktop ? undefined : () => { clearTapTimer(); mobileControls.wake(); }}
           seekEnabled={active && !controlsLocked && (isDesktop || seekable)}
           seekKey={playKey}
           nextDisabled={!onNextEpisode}
+          showEpisodeNavigation={episodeCount > 1 || !!onPreviousEpisode || !!onNextEpisode}
           nextTitle="下一集"
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => {
