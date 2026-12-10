@@ -138,12 +138,16 @@ if (!process.argv.includes('--logic-only')) {
   tree.props.onKeyDownCapture();tree=c.render();assert.equal(busy.at(-1),true);
   tree.props.onBlurCapture({currentTarget:{contains:()=>false},relatedTarget:null});tree=c.render();assert.equal(busy.at(-1),false);
   props={...props,seekEnabled:false};tree=c.render();assert.equal(find('快进 10 秒').props.disabled,true);assert.equal(find('播放进度').props.disabled,true);
-  props={...props,visible:false};tree=c.render();assert.equal(tree.props.inert,true);assert.equal(tree.props['aria-hidden'],true);
+  props={...props,failed:true};tree=c.render();assert.equal(find('播放进度'),undefined);assert.equal(find('快进 10 秒'),undefined);
+  props={...props,failed:false,visible:false};tree=c.render();assert.equal(tree.props.inert,true);assert.equal(tree.props['aria-hidden'],true);
   let stopped=0;for(const name of ['onPointerDown','onPointerMove','onPointerUp','onTouchStart','onTouchMove','onTouchEnd','onClick']) tree.props[name]({stopPropagation(){stopped++;}});assert.equal(stopped,7);
   props={...props,mobile:false,visible:true};tree=c.render();assert.equal(find('快进 10 秒'),undefined);assert.ok(find('暂停'));assert.ok(find('画中画'));assert.ok(find('锁定播放控制'));
   c.unmount();
   const feed=ts.transpileModule(await fs.readFile('src/components/Feed.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});assert.equal(feed.diagnostics.length,0);
-  const f=harness(), feedExports={}, mediaCalls=[];
+  const f=harness(), feedExports={}, mediaCalls=[], rotationCalls=[];
+  const viewportListeners=new Map();
+  f.window.addEventListener=(name, listener)=>viewportListeners.set(name, listener);
+  f.window.removeEventListener=(name, listener)=>{if(viewportListeners.get(name)===listener)viewportListeners.delete(name);};
   const usePlayerControlsVisibility=await hook('src/usePlayerControlsVisibility.ts','usePlayerControlsVisibility',f);
   const appStore={muted:false,volume:1,theater:false,fs:false,clean:false,
     setMuted(v){this.muted=typeof v==='function'?v(this.muted):v;}, setVolume(v){this.volume=v;},
@@ -161,7 +165,7 @@ if (!process.argv.includes('--logic-only')) {
     if(name.endsWith('store'))return {useStore:()=>appStore};
     if(name.endsWith('usePlayerControlsVisibility'))return {usePlayerControlsVisibility};
     if(name.endsWith('playerSeek'))return seekModule;
-    if(name.endsWith('orientation'))return {setMobileOrientation:async()=>{}};
+    if(name.endsWith('orientation'))return {setMobileOrientation:async value=>rotationCalls.push(value)};
     if(name.endsWith('back'))return {registerBackHandler:()=>()=>{}};
     if(name.endsWith('useVerticalSwipe'))return {useVerticalSwipe:()=>({offset:0,locked:{current:false},cancel(){},move(){},finish(){}})};
     if(name.endsWith('format'))return {fmtTime:String};
@@ -170,7 +174,7 @@ if (!process.argv.includes('--logic-only')) {
     if(name.endsWith('PlaybackLock'))return {default:'PlaybackLock'};
     return new Proxy({},{get:(_,key)=>key});
   }});
-  let feedProps={media:{sessionId:'one',version:1,url:'fixture',playback:{}},position:0,onPosition(){},onFailure(){}};
+  let feedProps={media:{sessionId:'one',version:1,url:'fixture',playback:{}},position:0,panels:{playback:'可用播放线路'},onPosition(){},onFailure(){}};
   let feedTree=f.render(()=>feedExports.default(feedProps));
   const ofType=type=>nodes(feedTree).find(n=>n.type===type);
   const surface=()=>nodes(feedTree).find(n=>n.props.className?.includes('hg-player-ui'));
@@ -194,8 +198,43 @@ if (!process.argv.includes('--logic-only')) {
   ofType('PlaybackLock').props.onUnlock();feedTree=f.render();assert.equal(ofType('PlayerControls').props.visible,true);
   ofType('PlayerControls').props.onMore();feedTree=f.render();f.advance(4000);feedTree=f.render();assert.equal(ofType('PlayerControls').props.visible,true);
   assert.equal(nodes(feedTree).filter(n=>n.props.children?.includes?.('画中画')).length,0);
-  // The same VideoSurface and one PlayerControls remain mounted across orientation changes.
-  appStore.fs=true;feedTree=f.render();assert.equal(nodes(feedTree).filter(n=>n.type==='PlayerControls').length,1);assert.equal(ofType('PlayerControls').props.fullscreen,true);assert.ok(ofType('VideoSurface'));
+  nodes(feedTree).find(n=>n.props['aria-label']==='关闭面板').props.onClick();feedTree=f.render();
+  const fullViewport=()=>nodes(feedTree).find(n=>n.props.className?.includes('fs-immersive'));
+  const exitButton=()=>nodes(feedTree).find(n=>n.props.className==='hg-mobile-exit-fullscreen');
+  const videoRef=ofType('VideoSurface').props.ref;
+
+  ofType('PlayerControls').props.onFullscreen();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.fullscreen,true);
+  assert.equal(nodes(fullViewport()).filter(n=>n.type==='PlayerControls').length,1);
+  assert.ok(nodes(fullViewport()).includes(ofType('VideoSurface')));
+  assert.equal(ofType('VideoSurface').props.ref,videoRef);
+  assert.deepEqual(rotationCalls,[]);
+  f.advance(3000);feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.visible,false);
+  assert.ok(exitButton(),'exit remains available after playback controls hide');
+  exitButton().props.onClick();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.fullscreen,false);
+  assert.equal(ofType('PlayerControls').props.visible,true);
+  assert.equal(fullViewport(),undefined);
+
+  const rotate=ofType('PlayerControls').props.onRotate;
+  const pending=rotate();void rotate();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.rotating,true);
+  await pending;
+  f.window.innerWidth=844;f.window.innerHeight=390;viewportListeners.get('resize')();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.landscape,true);
+  assert.equal(ofType('PlayerControls').props.fullscreen,false);
+  await ofType('PlayerControls').props.onRotate();
+  assert.deepEqual(rotationCalls,[true,false]);
+
+  feedProps={...feedProps,error:'此片源提供的是 H.264 High 10 视频'};
+  ofType('VideoSurface').props.onError();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.failed,true);
+  const errorActions=nodes(feedTree).find(n=>n.props.className==='hg-playback-error-actions');
+  nodes(errorActions).find(n=>n.props.children==='切换画质或片源').props.onClick();feedTree=f.render();
+  assert.ok(nodes(feedTree).some(n=>n.props.children==='画质与线路'));
+  ofType('VideoSurface').props.onPlaying();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.failed,false);
   feedProps={...feedProps,mode:'preview'};feedTree=f.render();assert.equal(ofType('PlayerControls'),undefined);assert.equal(ofType('VideoSurface').props.nativeAutoplay,true);assert.ok(nodes(feedTree).some(n=>n.props.className==='hg-preview-actions'));
   f.unmount();
   console.log('PASS Feed single/double taps, long-press speed lock/manual override, lock/unlock, menu visibility, orientation reuse and preview isolation');

@@ -96,7 +96,7 @@
 }
 
 .mode-full .hg-full-mobile-controls .hg-mobile-action-row { display: flex; flex-direction: column; gap: 0; }
-.hg-mobile-action-row > div { display: flex; align-items: center; justify-content: space-around; min-width: 0; }
+.hg-mobile-action-row > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-around; min-width: 0; }
 .hg-mobile-episodes { border-top: 1px solid #ffffff17; border-bottom: 1px solid #ffffff17; }
 .mode-full .hg-full-mobile-controls .hg-mobile-action-row button {
   display: flex;
@@ -138,3 +138,62 @@
   .mode-full .hg-full-mobile-controls .hg-mobile-transport { top: 43%; }
 }
 @media (prefers-reduced-motion: reduce) { .mode-full .hg-full-mobile-controls { transition: none; } }
+
+.hg-mobile-exit-fullscreen {
+  position: absolute;
+  z-index: 40;
+  top: max(10px, calc(env(safe-area-inset-top, 0px) + 4px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #fff3;
+  border-radius: 999px;
+  color: #fff;
+  background: #141418d9;
+  font-size: 12px;
+}
+.hg-playback-error-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+.hg-playback-error {
+  width: min(100%, 336px);
+  max-height: 55%;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px;
+  color: #fff;
+  background: #18181cf5;
+  text-align: center;
+  pointer-events: auto;
+}
+.hg-playback-error strong { font-size: 15px; }
+.hg-playback-error p {
+  margin: 8px 0 0;
+  color: #ffffffbd;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hg-playback-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.hg-playback-error-actions button {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #ffffff21;
+  font-size: 13px;
+}

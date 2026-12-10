@@ -3,7 +3,7 @@ import { clampSeek } from "../playerSeek";
 import "./PlayerControls.css";
 import { fmtTime } from "../format";
 import { useSeekInput } from "../useSeekInput";
-import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IReplay, IVol, IVolMute } from "../icons";
+import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IReplay, IRotate, IVol, IVolMute } from "../icons";
 
 type Props = {
   favorite?: boolean; onFavorite?: () => void;
@@ -12,6 +12,10 @@ type Props = {
   onActivity?: () => void;
   paused: boolean;
   waiting?: boolean;
+  failed?: boolean;
+  landscape?: boolean;
+  rotating?: boolean;
+  onRotate?: () => void;
   time: number;
   duration: number;
   buffered?: number;
@@ -42,7 +46,7 @@ type Props = {
 const clock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
 
 export default function PlayerControls({
-  favorite=false, onFavorite, onBusyChange, onActivity, mobile=false, onEpisodes, onMore, paused, waiting = false, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
+  favorite=false, onFavorite, onBusyChange, onActivity, mobile=false, onEpisodes, onMore, paused, waiting = false, failed = false, landscape = false, rotating = false, onRotate, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, showEpisodeNavigation, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
 }: Props) {
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -93,13 +97,13 @@ export default function PlayerControls({
       onFocusCapture={e => { if (!pointerFocus.current && e.target.matches(":focus-visible")) setFocused(true); }}
       onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocused(false); }}
       onKeyDown={e => { if (e.key === "Escape" && speedOpen) { e.preventDefault(); e.stopPropagation(); setSpeedOpen(false); } }}>
-      {mobile && <div className="hg-mobile-transport">
+      {mobile && !failed && <div className="hg-mobile-transport">
         <button aria-label="快退 10 秒" disabled={!seekable} onClick={() => onSeek(clampSeek(time - 10, duration), "mobile_skip")}><IReplay size={27}/><small aria-hidden="true">10</small></button>
         <button aria-label={paused ? "播放" : "暂停"} className="hg-mobile-play" aria-busy={waiting} onClick={onToggle}>{waiting ? <span className="hg-mobile-loading spinner" aria-hidden="true"/> : paused ? <IPlayF size={28}/> : <IPauseF size={28}/>}</button>
         <button aria-label="快进 10 秒" disabled={!seekable} onClick={() => onSeek(clampSeek(time + 10, duration), "mobile_skip")}><IReplay size={27} className="hg-forward-icon"/><small aria-hidden="true">10</small></button>
       </div>}
       <div className={mobile ? "hg-mobile-control-bottom" : undefined}>
-      <div className={mobile ? "hg-mobile-timeline" : undefined}>
+      {(!mobile || !failed) && <div className={mobile ? "hg-mobile-timeline" : undefined}>
       {!mobile && <div className="hg-player-times"><span>{clock(seek.time)}</span><span>{clock(duration)}</span></div>}
       {mobile && <span className="hg-time-current">{clock(seek.time)}</span>}
       <div className={`desktop-seek ${seekable ? "is-seekable" : ""}`}>
@@ -111,7 +115,7 @@ export default function PlayerControls({
         <input aria-label="播放进度" type="range" {...seek.inputProps} />
       </div>
       {mobile && <span className="hg-time-total">{duration ? clock(duration) : "–:––"}</span>}
-      </div>
+      </div>}
 
       {mobile ? <div className="hg-mobile-action-row">
         {showEpisodeSteps && <div className="hg-mobile-episodes">
@@ -120,10 +124,11 @@ export default function PlayerControls({
         {episodesButton}
         </div>}
         <div className="hg-mobile-tools">
-        {speedControl}
+        {!failed && speedControl}
         {!showEpisodeSteps && episodesButton}
-        <button aria-label={muted ? "取消静音" : "静音"} aria-pressed={muted} onClick={onMute}>{muted ? <IVolMute size={22}/> : <IVol size={22}/>}<span>{muted ? "已静音" : "有声"}</span></button>
-        <button aria-label={fullscreen ? "退出全屏" : "全屏"} onClick={onFullscreen}>{fullscreen ? <ICompress size={22}/> : <IExpand size={22}/>}<span>{fullscreen ? "退出全屏" : "全屏"}</span></button>
+        {!failed && <button aria-label={muted ? "取消静音" : "静音"} aria-pressed={muted} onClick={onMute}>{muted ? <IVolMute size={20}/> : <IVol size={20}/>}<span>{muted ? "已静音" : "有声"}</span></button>}
+        {onRotate && <button disabled={rotating} aria-busy={rotating} onClick={onRotate}><IRotate size={20}/><span>{landscape ? "竖屏" : "横屏"}</span></button>}
+        {!fullscreen && <button aria-label="全屏" onClick={onFullscreen}><IExpand size={20}/><span>全屏</span></button>}
         <button aria-label="更多" onClick={onMore}><IMore size={22}/><span>更多</span></button>
         </div>
       </div> : <div className="desktop-control-row">

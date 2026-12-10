@@ -14,7 +14,7 @@ import PlaybackLock from "./PlaybackLock";
 import { registerBackHandler } from "../back";
 import { useVerticalSwipe } from './useVerticalSwipe';
 import type { PreparedMedia } from "../plugins/client";
-import { IMore, IHeart, IHeartF, IPip, IBack, IBoltF, IChevronDown, IChevronUp, IClose, ICommentF, IList, ILockF, IPlayF, ISearch, ISettings, IVol, IVolMute } from "../icons";
+import { IMore, IHeart, IHeartF, IPip, IBack, IBoltF, IChevronDown, IChevronUp, IClose, ICompress, ICommentF, IList, ILockF, IPlayF, ISearch, ISettings, IVol, IVolMute } from "../icons";
 
 export type PlayerPanel = "detail" | "episodes" | "comments" | "playback";
 type SurfacePanel = PlayerPanel | "more";
@@ -68,7 +68,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [controlsLocked, setControlsLocked] = useState(false);
   const [rate, setRate] = useState(1);
   const [err, setErr] = useState("");
-  /* 取播放地址失败后手动重试：递增即重新触发拉取 */
+  const playbackError = err ? error || err : !playUrl ? error : "";
   const [panel, setPanel] = useState<SurfacePanel | null>(null);
   useEffect(() => { if (panel && panel !== "more") onPanelChange?.(panel); }, [panel, onPanelChange]);
   const resumeAfterOverlay = useRef(false);
@@ -92,6 +92,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const setClean = store.setClean;
 
   /* 追踪手机视口是否已处于物理/系统横屏状态（window.innerWidth > window.innerHeight） */
+  const rotationPending = useRef(false);
+  const [rotating, setRotating] = useState(false);
   const [vpLandscape, setVpLandscape] = useState(
     () => typeof window !== "undefined" && window.innerWidth > window.innerHeight,
   );
@@ -142,8 +144,8 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [controlsBusy, setControlsBusy] = useState(false);
   const [gestureActive, setGestureActive] = useState(false);
   const mobileFull = !isDesktop && !preview;
-  const mobileControls = usePlayerControlsVisibility(mobileFull, phase === "playing",
-    !!panel || controlsBusy || gestureActive || !active || controlsLocked, playKey + ":" + fs);
+  const mobileControls = usePlayerControlsVisibility(mobileFull, phase === "playing" && !playbackError,
+    !!panel || controlsBusy || gestureActive || !active || controlsLocked || rotating, `${playKey}:${fs}:${vpLandscape}`);
   const clean = mobileFull ? !mobileControls.visible : store.clean;
   const episodeName = /^\d+(?:\.\d+)?$/.test(episodeLabel) ? `第 ${episodeLabel} 集` : episodeLabel;
   const mobileTitleMeta = [episodeCount > 1 ? episodeName : author, qualityLabel].filter(Boolean).join(" · ");
@@ -196,49 +198,41 @@ export default function Feed({media, position, active=true, preparing=false, err
     keepPlayingTimers.current.forEach((id) => window.clearTimeout(id));
   }, []);
 
-  /* 监听手机屏幕横竖屏变化：物理横置手机时自动进入全屏，竖回时自动退出全屏 */
   useEffect(() => {
-    if (isDesktop) return undefined;
+    if (isDesktop) return;
     const onViewportChange = () => {
-      const isLand = window.innerWidth > window.innerHeight;
-      setVpLandscape((prev) => {
-        if (prev !== isLand && active && !preview) {
-          setFs(isLand);
-          keepPlayingThroughTransition();
-        }
-        return isLand;
-      });
+      const landscape = window.innerWidth > window.innerHeight;
+      if (landscape === vpLandscape) return;
+      setVpLandscape(landscape);
+      if (mobileFull && active && !rotationPending.current) keepPlayingThroughTransition();
     };
     window.addEventListener("resize", onViewportChange);
-    window.addEventListener("orientationchange", onViewportChange);
-    return () => {
-      window.removeEventListener("resize", onViewportChange);
-      window.removeEventListener("orientationchange", onViewportChange);
-    };
-  }, [isDesktop, active, preview, setFs, keepPlayingThroughTransition]);
+    return () => window.removeEventListener("resize", onViewportChange);
+  }, [isDesktop, mobileFull, active, vpLandscape, keepPlayingThroughTransition]);
 
-  /* 进入 / 退出全屏：对横屏视频直接调用原生屏幕方向切换，让手机系统界面真正横过来 */
-  const enterFs = useCallback(() => {
+  const rotateMobile = async () => {
+    if (rotationPending.current) return;
+    rotationPending.current = true;
+    setRotating(true);
     keepPlayingThroughTransition();
-    if (isLandscapeVideo) setZoom({ scale: 1, x: 0, y: 0, gesturing: false });
-    setClean(false);
-    setFs(true);
-  }, [isLandscapeVideo, setClean, setFs, keepPlayingThroughTransition]);
+    try {
+      await setMobileOrientation(!vpLandscape);
+    } catch (error) {
+      setHint(error instanceof Error ? error.message : typeof error === "string" ? error : "无法切换屏幕方向，请手动转动设备");
+    } finally {
+      rotationPending.current = false;
+      setRotating(false);
+    }
+  };
 
-  const exitFs = useCallback(() => {
+  const setMobileFullscreen = (fullscreen: boolean) => {
+    clearTapTimer();
+    mobileControls.wake();
     keepPlayingThroughTransition();
     setClean(false);
-    setFs(false);
-  }, [setClean, setFs, keepPlayingThroughTransition]);
-
-  /* Keep Activity orientation and immersive system bars in step with playback. */
-  useEffect(() => {
-    if (isDesktop || preview || !active || !fs || !isLandscapeVideo) return;
-    let live = true;
-    void setMobileOrientation(true).catch((error: unknown) => { if (live) setHint(error instanceof Error ? error.message : typeof error === "string" ? error : "无法切换屏幕方向，请手动转动设备"); });
-    return () => { live = false; void setMobileOrientation(false).catch(() => {}); };
-  }, [isDesktop, preview, active, fs, isLandscapeVideo]);
-
+    setFs(fullscreen);
+  };
+  const mobileFullscreen = mobileFull && fs;
 
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };
   const onTimeTick=(t:number)=>{ if(gesture.current?.mode!=="scrub")setTime(t); updateSeekable(); onPosition(t,videoRef.current?.el()?.duration); };
@@ -259,7 +253,7 @@ export default function Feed({media, position, active=true, preparing=false, err
         case " ":e.preventDefault();videoRef.current?.toggle();break;
         case "arrowleft":e.preventDefault();videoRef.current?.seek(time-5);break;case "arrowright":e.preventDefault();videoRef.current?.seek(time+5);break;
         case "pageup":if(!preview){e.preventDefault();onPreviousEpisode?.();}break;case "pagedown":if(!preview){e.preventDefault();onNextEpisode?.();}break;
-        case "m":setMuted(v=>!v);break;case "t":break;case "f":isDesktop?toggleFull():(fs?exitFs():enterFs());break;
+        case "m":setMuted(v=>!v);break;case "t":break;case "f":if(isDesktop)toggleFull();else if(mobileFull)setMobileFullscreen(!fs);break;
         case "c":if(panels.comments)setPanel("comments");break;case "e":if(preview)onOpenDetail?.();else if(panels.episodes)setPanel("episodes");break;
       }
       wake();
@@ -538,7 +532,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   ) ? "cover" : "contain";
 
   return (
-    <div className="hg-swipe-viewport absolute inset-0 overflow-hidden bg-black">
+    <div className={`hg-swipe-viewport absolute inset-0 overflow-hidden bg-black ${mobileFullscreen ? "fs-immersive" : ""}`}>
       {!isDesktop && swipe.offset !== 0 && [previousPreview, nextPreview].map((item, i) => <div key={i} aria-hidden="true" className="hg-swipe-neighbor" style={{transform:'translate3d(0,' + (swipe.offset + (i ? swipe.height : -swipe.height)) + 'px,0)',transition:swipe.settling?'transform 220ms cubic-bezier(.2,.7,.2,1)':'none'}}>
         {(item?.poster || posterUrl) && <img src={item?.poster || posterUrl} alt=""/>}<strong>{item?.title || (i ? '加载下一条…' : '上一条')}</strong>
       </div>)}
@@ -570,7 +564,7 @@ export default function Feed({media, position, active=true, preparing=false, err
               style={!isActive && fs ? { display: "none" } : undefined}
               className={`relative w-full h-full snap-start snap-always ${fs && isActive ? "" : "overflow-hidden"}`}>
               {isActive && playUrl ? (
-                <div className={!isDesktop && fs ? "fs-immersive" : "absolute inset-0"}>
+                <div className="absolute inset-0">
                   <div
                     className="absolute inset-0 overflow-hidden"
                     style={{ touchAction: "none" }}>
@@ -628,19 +622,6 @@ export default function Feed({media, position, active=true, preparing=false, err
                   {waiting && !err && !paused && !mobileFull && (
                     <div role="status" aria-label="正在加载视频" className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"><div className="w-9 h-9 spinner" /></div>
                   )}
-                  {err && (
-                    <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
-                      <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
-                        <span>视频暂时无法加载</span>
-                        <span className="text-[10.5px] hg-ink-4 max-w-[240px] text-center break-all">{error || err}</span>
-                        <button className="px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
-                          onClick={() => { setErr(""); onRetry?.(); }}>
-                          重新加载
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
                   {/* 移动端：倍速状态 / 锁定提示 */}
                   {!isDesktop && (preview || holdSpeed || speedLock) && (!clean || holdSpeed) && (holdSpeed || speedLock || rate !== 1) && (
                     <button
@@ -671,16 +652,14 @@ export default function Feed({media, position, active=true, preparing=false, err
                 </div>
               )}
 
-              {/* 取不到播放地址时播放器不会创建，错误提示要放在播放器外面，否则只会停在封面 */}
-              {isActive && !playUrl && !!error && (
-                <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
-                  <div className="rounded-xl p-5 flex flex-col items-center gap-3 text-[13px] hg-ink-2 pointer-events-auto" style={{ background: "rgba(0,0,0,.74)" }}>
-                    <span>视频暂时无法加载</span>
-                    <span className="text-[10.5px] hg-ink-4 max-w-[240px] text-center break-all">{error || err}</span>
-                    <button className="px-4 py-1.5 rounded-full hg-chip-strong hg-link text-[12.5px] font-semibold pressable"
-                      onClick={() => { setErr(""); setPhase('loading'); onRetry?.(); }}>
-                      重新加载
-                    </button>
+              {playbackError && (
+                <div className="hg-playback-error-layer">
+                  <div className="hg-playback-error">
+                    <div role="alert"><strong>无法播放视频</strong><p>{playbackError}</p></div>
+                    <div className="hg-playback-error-actions">
+                      {panels.playback && <button onClick={() => setPanel("playback")}>切换画质或片源</button>}
+                      {onRetry && <button onClick={() => { setErr(""); setPhase("loading"); onRetry(); }}>重新加载</button>}
+                    </div>
                   </div>
                 </div>
               )}
@@ -727,7 +706,7 @@ export default function Feed({media, position, active=true, preparing=false, err
       {/* 完整播放页：横竖屏复用，桌面保留原有布局 */}
       {!preview && (
         <PlayerControls
-          paused={paused} waiting={waiting && !!playUrl && !err} time={time} duration={duration} buffered={buffered} rate={isDesktop ? rate : effRate}
+          paused={paused} waiting={waiting && !!playUrl && !playbackError} failed={!!playbackError} time={time} duration={duration} buffered={buffered} rate={isDesktop ? rate : effRate}
           muted={muted} volume={volume} theater={theater} fullscreen={isDesktop ? fullscreen : fs}
           visible={active && !controlsLocked && (isDesktop ? !idle || paused || !!panel : !clean)}
           onBusyChange={isDesktop ? undefined : setControlsBusy} onActivity={isDesktop ? undefined : () => { clearTapTimer(); mobileControls.wake(); }}
@@ -749,10 +728,17 @@ export default function Feed({media, position, active=true, preparing=false, err
           onPip={togglePip}
           onLock={lockControls}
           onTheater={undefined}
-          onFullscreen={isDesktop ? toggleFull : fs ? exitFs : enterFs}
+          onFullscreen={isDesktop ? toggleFull : () => setMobileFullscreen(true)}
+          onRotate={mobileFull ? rotateMobile : undefined} landscape={vpLandscape} rotating={rotating}
           onNext={onNextEpisode} onPrevious={onPreviousEpisode}
           mobile={!isDesktop} onEpisodes={panels.episodes?()=>setPanel("episodes"):undefined} onMore={()=>setPanel("more")}
         />
+      )}
+
+      {mobileFullscreen && active && !controlsLocked && !panel && (
+        <button type="button" className="hg-mobile-exit-fullscreen" data-player-chrome onClick={() => setMobileFullscreen(false)}>
+          <ICompress size={19}/>退出全屏
+        </button>
       )}
 
       {isDesktop ? <div className={`desktop-dock-panel ${panel ? "is-open" : ""}`}><div className="desktop-dock-inner">{panelContent}</div></div> : <Sheet open={!!panel && active} z="z-[60]" onClose={() => setPanel(null)}><div role="dialog" aria-modal="true" aria-label="播放面板" className="hg-player-sheet flex flex-col" onPointerDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}>{panelContent}</div></Sheet>}
