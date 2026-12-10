@@ -1,0 +1,64 @@
+name: iOS Validation
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+      - '.npmrc'
+      - 'index.html'
+      - 'tsconfig*.json'
+      - 'vite.config.ts'
+      - '.github/workflows/ios-*.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    name: iOS compile and app-layer tests
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.90'
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ios-validation
+      - name: Install dependencies and build frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          node scripts/test-player-controls.mjs
+      - name: App-layer login logic tests (macOS host, not WebKit)
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib ios_login::tests
+      - name: Initialize iOS project
+        run: |
+          export APPLE_DEVELOPMENT_TEAM=$(node -p "require('./src-tauri/tauri.conf.json').bundle.iOS.developmentTeam")
+          bash scripts/prepare-ios.sh
+      - name: Build unsigned iOS validation IPA
+        run: |
+          export APPLE_DEVELOPMENT_TEAM=$(node -p "require('./src-tauri/tauri.conf.json').bundle.iOS.developmentTeam")
+          bash scripts/build-ios-unsigned.sh "$(node -p "require('./package.json').version")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-validation-${{ github.sha }}
+          path: artifacts/*.ipa
+          if-no-files-found: error
+          retention-days: 14
