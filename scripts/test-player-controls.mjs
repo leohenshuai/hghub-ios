@@ -126,7 +126,7 @@ if (!process.argv.includes('--logic-only')) {
   props={...props,showEpisodeNavigation:true};tree=c.render();
   assert.equal(find('上一集').props.disabled,true); assert.equal(find('下一集').props.disabled,true);
   props={...props,onPrevious:()=>calls.push('previous'),onNext:()=>calls.push('next'),onEpisodes:()=>calls.push('episodes')};tree=c.render();
-  for (const [label,expected] of [['上一集','previous'],['下一集','next'],['选集','episodes'],['静音','mute'],['全屏','fullscreen'],['更多','more']]) {
+  for (const [label,expected] of [['上一集','previous'],['下一集','next'],['选集','episodes'],['静音','mute'],['更多','more']]) {
     find(label).props.onClick();assert.equal(calls.at(-1),expected);
   }
   for (const rate of [.5,.75,1,1.25,1.5,2]) {
@@ -138,10 +138,7 @@ if (!process.argv.includes('--logic-only')) {
   tree.props.onKeyDownCapture();tree=c.render();assert.equal(busy.at(-1),true);
   tree.props.onBlurCapture({currentTarget:{contains:()=>false},relatedTarget:null});tree=c.render();assert.equal(busy.at(-1),false);
   props={...props,seekEnabled:false};tree=c.render();assert.equal(find('快进 10 秒').props.disabled,true);assert.equal(find('播放进度').props.disabled,true);
-  props={...props,onRotate:()=>calls.push('rotate'),landscape:false};tree=c.render();
-  assert.ok(find('横屏'));assert.equal(find('竖屏'),undefined);
-  props={...props,landscape:true};tree=c.render();
-  assert.equal(find('横屏'),undefined);find('竖屏').props.onClick();assert.equal(calls.at(-1),'rotate');
+  assert.equal(find('横屏'),undefined);assert.equal(find('竖屏'),undefined);assert.equal(find('全屏'),undefined);
   props={...props,failed:true};tree=c.render();assert.equal(find('播放进度'),undefined);assert.equal(find('快进 10 秒'),undefined);
   props={...props,failed:false,visible:false};tree=c.render();assert.equal(tree.props.inert,true);assert.equal(tree.props['aria-hidden'],true);
   let stopped=0;for(const name of ['onPointerDown','onPointerMove','onPointerUp','onTouchStart','onTouchMove','onTouchEnd','onClick']) tree.props[name]({stopPropagation(){stopped++;}});assert.equal(stopped,7);
@@ -206,10 +203,14 @@ if (!process.argv.includes('--logic-only')) {
   assert.equal(nodes(feedTree).filter(n=>n.props.children?.includes?.('画中画')).length,0);
   nodes(feedTree).find(n=>n.props['aria-label']==='关闭面板').props.onClick();feedTree=f.render();
   const fullViewport=()=>nodes(feedTree).find(n=>n.props.className?.includes('fs-immersive'));
-  const exitButton=()=>nodes(feedTree).find(n=>n.props.className==='hg-mobile-exit-fullscreen');
+  const topActions=()=>nodes(feedTree).find(n=>n.props.className==='hg-watch-display-actions');
+  const topButton=label=>nodes(topActions()).find(n=>n.props['aria-label']===label);
   const videoRef=ofType('VideoSurface').props.ref;
 
-  ofType('PlayerControls').props.onFullscreen();feedTree=f.render();
+  assert.ok(topButton('横屏'));
+  topButton('全屏').props.onClick();feedTree=f.render();
+  assert.ok(topButton('横屏'));
+  assert.equal(topButton('全屏'),undefined);
   assert.equal(ofType('PlayerControls').props.fullscreen,true);
   assert.equal(nodes(fullViewport()).filter(n=>n.type==='PlayerControls').length,1);
   assert.ok(nodes(fullViewport()).includes(ofType('VideoSurface')));
@@ -217,31 +218,32 @@ if (!process.argv.includes('--logic-only')) {
   assert.deepEqual(rotationCalls,[]);
   f.advance(3000);feedTree=f.render();
   assert.equal(ofType('PlayerControls').props.visible,false);
-  assert.ok(exitButton(),'exit remains available after playback controls hide');
-  exitButton().props.onClick();feedTree=f.render();
+  assert.ok(topButton('退出全屏'),'exit remains available after playback controls hide');
+  assert.equal(topButton('横屏'),undefined);
+  topButton('退出全屏').props.onClick();feedTree=f.render();
   assert.equal(ofType('PlayerControls').props.fullscreen,false);
   assert.equal(ofType('PlayerControls').props.visible,true);
   assert.equal(fullViewport(),undefined);
 
-  const rotate=ofType('PlayerControls').props.onRotate;
+  const rotate=topButton('横屏').props.onClick;
   const pending=rotate();void rotate();feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.rotating,true);
+  assert.equal(topButton('横屏').props.disabled,true);
   await pending;feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.landscape,true,'confirmed iOS rotation updates before resize');
+  assert.ok(topButton('竖屏'),'confirmed iOS rotation updates before resize');
   viewportListeners.get('resize')();feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.landscape,true,'old viewport size must not reset the label');
+  assert.ok(topButton('竖屏'),'old viewport size must not reset the label');
   f.window.innerWidth=844;f.window.innerHeight=390;viewportListeners.get('resize')();feedTree=f.render();
   assert.equal(ofType('PlayerControls').props.fullscreen,false);
-  await ofType('PlayerControls').props.onRotate();feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.landscape,false);
+  await topButton('竖屏').props.onClick();feedTree=f.render();
+  assert.ok(topButton('横屏'));
   assert.deepEqual(rotationCalls,[true,false]);
 
   f.window.innerWidth=390;f.window.innerHeight=844;viewportListeners.get('orientationchange')();feedTree=f.render();
   rejectRotation=true;
-  await ofType('PlayerControls').props.onRotate();feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.landscape,false,'failed rotation keeps the label');
+  await topButton('横屏').props.onClick();feedTree=f.render();
+  assert.ok(topButton('横屏'),'failed rotation keeps the label');
   f.window.innerWidth=844;f.window.innerHeight=390;viewportListeners.get('resize')();feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.landscape,true,'manual rotation also updates the label');
+  assert.ok(topButton('竖屏'),'manual rotation also updates the label');
 
   feedProps={...feedProps,error:'此片源提供的是 H.264 High 10 视频'};
   ofType('VideoSurface').props.onError();feedTree=f.render();

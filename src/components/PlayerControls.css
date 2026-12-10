@@ -139,20 +139,44 @@
 }
 @media (prefers-reduced-motion: reduce) { .mode-full .hg-full-mobile-controls { transition: none; } }
 
-.hg-mobile-exit-fullscreen {
-  position: absolute;
-  z-index: 40;
-  top: max(10px, calc(env(safe-area-inset-top, 0px) + 4px));
-  right: max(12px, env(safe-area-inset-right, 0px));
+.hg-player-ui.hg-mobile-full .hg-watch-heading-fullscreen {
+  min-height: 0;
+  padding-top: max(8px, calc(env(safe-area-inset-top, 0px) + 4px));
+  padding-bottom: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.hg-watch-display-actions {
+  flex: none;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+}
+.hg-watch-display-actions > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 3px 6px;
   border: 1px solid #fff3;
-  border-radius: 999px;
+  border-radius: 12px;
   color: #fff;
   background: #141418d9;
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.hg-watch-display-actions > button:disabled { opacity: .6; }
+.hg-watch-heading-fullscreen .hg-watch-display-actions > button:last-child {
+  flex-direction: row;
+  gap: 6px;
+  padding-inline: 10px;
   font-size: 12px;
 }
 .hg-playback-error-layer {

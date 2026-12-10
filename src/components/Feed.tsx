@@ -15,7 +15,7 @@ import PlaybackLock from "./PlaybackLock";
 import { registerBackHandler } from "../back";
 import { useVerticalSwipe } from './useVerticalSwipe';
 import type { PreparedMedia } from "../plugins/client";
-import { IMore, IHeart, IHeartF, IPip, IBack, IBoltF, IChevronDown, IChevronUp, IClose, ICompress, ICommentF, IList, ILockF, IPlayF, ISearch, ISettings, IVol, IVolMute } from "../icons";
+import { IMore, IHeart, IHeartF, IPip, IBack, IBoltF, IChevronDown, IChevronUp, IClose, ICompress, IExpand, ICommentF, IList, ILockF, IPlayF, IRotate, ISearch, ISettings, IVol, IVolMute } from "../icons";
 
 export type PlayerPanel = "detail" | "episodes" | "comments" | "playback";
 type SurfacePanel = PlayerPanel | "more";
@@ -241,6 +241,9 @@ export default function Feed({media, position, active=true, preparing=false, err
     setFs(fullscreen);
   };
   const mobileFullscreen = mobileFull && fs;
+  const mobileTopVisible = mobileFull && active && !controlsLocked && !panel && (!clean || mobileFullscreen);
+  const rotateLabel = landscape ? "竖屏" : "横屏";
+  const fullscreenLabel = mobileFullscreen ? "退出全屏" : "全屏";
 
   const go=(delta:number)=>{ if(!active || controlsLocked || panel) return; if(preview) delta>0 ? onNext?.() : onPrevious?.(); else delta>0 ? onNextEpisode?.() : onPreviousEpisode?.(); };
   const onTimeTick=(t:number)=>{ if(gesture.current?.mode!=="scrub")setTime(t); updateSeekable(); onPosition(t,videoRef.current?.el()?.duration); };
@@ -699,12 +702,22 @@ export default function Feed({media, position, active=true, preparing=false, err
                 </div>
                 {isDesktop&&<div className="hg-preview-pager"><button aria-label="上一个" disabled={!onPrevious} onClick={()=>go(-1)}><IChevronUp size={20}/></button><button aria-label="下一个" disabled={!onNext} onClick={()=>go(1)}><IChevronDown size={20}/></button><small>{queueIndex+1} / {total}</small></div>}
               </>}
-              {!preview && !clean && !fs && !controlsLocked && (title || onBack) && <header className="hg-watch-heading" data-player-chrome
+              {!preview && !controlsLocked && (mobileTopVisible || (!clean && !fs && (title || onBack))) && <header className={`hg-watch-heading${mobileFullscreen ? " hg-watch-heading-fullscreen" : ""}`} data-player-chrome
                 onPointerDown={e=>{if(!isDesktop)e.stopPropagation();}} onTouchStart={e=>{if(!isDesktop)e.stopPropagation();}}
                 onMouseDown={e=>{if(isDesktop&&e.button===0&&!(e.target as HTMLElement).closest("button,input,select,a")){e.preventDefault();const win=getCurrentWindow();void (e.detail===2?win.toggleMaximize():win.startDragging()).catch(()=>{});}}}>
+                {!mobileFullscreen && <>
                 {onBack&&<button aria-label="返回" onClick={onBack}><IBack size={22}/></button>}
                 <div className="hg-watch-title"><h1>{title}</h1><p>{mobileFull ? mobileTitleMeta : <>{episodeLabel ? `${/^第/.test(episodeLabel)?episodeLabel:`第 ${episodeLabel} 集`}${episodeCount?` / 共 ${episodeCount} 集`:""}` : author}{qualityLabel ? ` · ${qualityLabel}` : ""}</>}</p></div>
                 {isDesktop&&store.watching&&<PlaybackWindowActions/>}
+                </>}
+                {mobileTopVisible && <div className="hg-watch-display-actions">
+                  {!clean && <button type="button" aria-label={rotateLabel} disabled={rotating} aria-busy={rotating} onClick={rotateMobile}>
+                    <IRotate size={20} className={landscape ? undefined : "rotate-90"}/><span>{rotateLabel}</span>
+                  </button>}
+                  <button type="button" aria-label={fullscreenLabel} onClick={() => setMobileFullscreen(!mobileFullscreen)}>
+                    {mobileFullscreen ? <ICompress size={19}/> : <IExpand size={20}/>}<span>{fullscreenLabel}</span>
+                  </button>
+                </div>}
               </header>}
             </section>
           );
@@ -736,17 +749,10 @@ export default function Feed({media, position, active=true, preparing=false, err
           onPip={togglePip}
           onLock={lockControls}
           onTheater={undefined}
-          onFullscreen={isDesktop ? toggleFull : () => setMobileFullscreen(true)}
-          onRotate={mobileFull ? rotateMobile : undefined} landscape={landscape} rotating={rotating}
+          onFullscreen={toggleFull}
           onNext={onNextEpisode} onPrevious={onPreviousEpisode}
           mobile={!isDesktop} onEpisodes={panels.episodes?()=>setPanel("episodes"):undefined} onMore={()=>setPanel("more")}
         />
-      )}
-
-      {mobileFullscreen && active && !controlsLocked && !panel && (
-        <button type="button" className="hg-mobile-exit-fullscreen" data-player-chrome onClick={() => setMobileFullscreen(false)}>
-          <ICompress size={19}/>退出全屏
-        </button>
       )}
 
       {isDesktop ? <div className={`desktop-dock-panel ${panel ? "is-open" : ""}`}><div className="desktop-dock-inner">{panelContent}</div></div> : <Sheet open={!!panel && active} z="z-[60]" onClose={() => setPanel(null)}><div role="dialog" aria-modal="true" aria-label="播放面板" className="hg-player-sheet flex flex-col" onPointerDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}>{panelContent}</div></Sheet>}

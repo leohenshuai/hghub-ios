@@ -3,7 +3,7 @@ import { clampSeek } from "../playerSeek";
 import "./PlayerControls.css";
 import { fmtTime } from "../format";
 import { useSeekInput } from "../useSeekInput";
-import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IReplay, IRotate, IVol, IVolMute } from "../icons";
+import { IPip, IHeart, IHeartF, IList, IMore, ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, IReplay, IVol, IVolMute } from "../icons";
 
 type Props = {
   favorite?: boolean; onFavorite?: () => void;
@@ -13,9 +13,6 @@ type Props = {
   paused: boolean;
   waiting?: boolean;
   failed?: boolean;
-  landscape?: boolean;
-  rotating?: boolean;
-  onRotate?: () => void;
   time: number;
   duration: number;
   buffered?: number;
@@ -46,7 +43,7 @@ type Props = {
 const clock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
 
 export default function PlayerControls({
-  favorite=false, onFavorite, onBusyChange, onActivity, mobile=false, onEpisodes, onMore, paused, waiting = false, failed = false, landscape = false, rotating = false, onRotate, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
+  favorite=false, onFavorite, onBusyChange, onActivity, mobile=false, onEpisodes, onMore, paused, waiting = false, failed = false, time, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false,
   visible = true, seekEnabled = true, seekKey, nextDisabled = false, showEpisodeNavigation, nextTitle = "下一个", onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onPip, onLock, onTheater, onFullscreen, onNext, onPrevious,
 }: Props) {
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -82,7 +79,6 @@ export default function PlayerControls({
     </div>}
   </div>;
 
-  const rotateLabel = landscape ? "竖屏" : "横屏";
   const showEpisodeSteps = showEpisodeNavigation ?? !!(onPrevious || onNext);
   const episodesButton = onEpisodes && <button aria-label="选集" onClick={onEpisodes}><IList size={19}/><span>选集</span></button>;
 
@@ -128,8 +124,6 @@ export default function PlayerControls({
         {!failed && speedControl}
         {!showEpisodeSteps && episodesButton}
         {!failed && <button aria-label={muted ? "取消静音" : "静音"} aria-pressed={muted} onClick={onMute}>{muted ? <IVolMute size={20}/> : <IVol size={20}/>}<span>{muted ? "已静音" : "有声"}</span></button>}
-        {onRotate && <button type="button" aria-label={rotateLabel} disabled={rotating} aria-busy={rotating} onClick={onRotate}><IRotate size={20} className={landscape ? undefined : "rotate-90"}/><span>{rotateLabel}</span></button>}
-        {!fullscreen && <button aria-label="全屏" onClick={onFullscreen}><IExpand size={20}/><span>全屏</span></button>}
         <button aria-label="更多" onClick={onMore}><IMore size={22}/><span>更多</span></button>
         </div>
       </div> : <div className="desktop-control-row">
