@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setMobileOrientation } from "../orientation";
 import { isMobile, platform } from "../environment";
@@ -91,12 +92,12 @@ export default function Feed({media, position, active=true, preparing=false, err
 
   const setClean = store.setClean;
 
-  /* 追踪手机视口是否已处于物理/系统横屏状态（window.innerWidth > window.innerHeight） */
   const rotationPending = useRef(false);
   const [rotating, setRotating] = useState(false);
-  const [vpLandscape, setVpLandscape] = useState(
-    () => typeof window !== "undefined" && window.innerWidth > window.innerHeight,
-  );
+  const [{ viewportLandscape: vpLandscape, landscape }, setOrientation] = useState(() => {
+    const landscape = typeof window !== "undefined" && window.innerWidth > window.innerHeight;
+    return { viewportLandscape: landscape, landscape };
+  });
 
   /* 单击清屏 vs 双击暂停计时器 */
   const lastTapRef = useRef<{ time: number; timer: number | null }>({ time: 0, timer: null });
@@ -201,13 +202,17 @@ export default function Feed({media, position, active=true, preparing=false, err
   useEffect(() => {
     if (isDesktop) return;
     const onViewportChange = () => {
-      const landscape = window.innerWidth > window.innerHeight;
-      if (landscape === vpLandscape) return;
-      setVpLandscape(landscape);
+      const nextLandscape = window.innerWidth > window.innerHeight;
+      if (nextLandscape === vpLandscape) return;
+      setOrientation({ viewportLandscape: nextLandscape, landscape: nextLandscape });
       if (mobileFull && active && !rotationPending.current) keepPlayingThroughTransition();
     };
     window.addEventListener("resize", onViewportChange);
-    return () => window.removeEventListener("resize", onViewportChange);
+    window.addEventListener("orientationchange", onViewportChange);
+    return () => {
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("orientationchange", onViewportChange);
+    };
   }, [isDesktop, mobileFull, active, vpLandscape, keepPlayingThroughTransition]);
 
   const rotateMobile = async () => {
@@ -216,7 +221,10 @@ export default function Feed({media, position, active=true, preparing=false, err
     setRotating(true);
     keepPlayingThroughTransition();
     try {
-      await setMobileOrientation(!vpLandscape);
+      const nextLandscape = !landscape;
+      await setMobileOrientation(nextLandscape);
+      // UIKit has confirmed the new orientation, even if WKWebView has not resized yet.
+      if (platform === "ios" && isTauri()) setOrientation(current => ({ ...current, landscape: nextLandscape }));
     } catch (error) {
       setHint(error instanceof Error ? error.message : typeof error === "string" ? error : "无法切换屏幕方向，请手动转动设备");
     } finally {
@@ -729,7 +737,7 @@ export default function Feed({media, position, active=true, preparing=false, err
           onLock={lockControls}
           onTheater={undefined}
           onFullscreen={isDesktop ? toggleFull : () => setMobileFullscreen(true)}
-          onRotate={mobileFull ? rotateMobile : undefined} landscape={vpLandscape} rotating={rotating}
+          onRotate={mobileFull ? rotateMobile : undefined} landscape={landscape} rotating={rotating}
           onNext={onNextEpisode} onPrevious={onPreviousEpisode}
           mobile={!isDesktop} onEpisodes={panels.episodes?()=>setPanel("episodes"):undefined} onMore={()=>setPanel("more")}
         />

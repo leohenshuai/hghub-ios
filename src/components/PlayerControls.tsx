@@ -82,6 +82,7 @@ export default function PlayerControls({
     </div>}
   </div>;
 
+  const rotateLabel = landscape ? "竖屏" : "横屏";
   const showEpisodeSteps = showEpisodeNavigation ?? !!(onPrevious || onNext);
   const episodesButton = onEpisodes && <button aria-label="选集" onClick={onEpisodes}><IList size={19}/><span>选集</span></button>;
 
@@ -127,7 +128,7 @@ export default function PlayerControls({
         {!failed && speedControl}
         {!showEpisodeSteps && episodesButton}
         {!failed && <button aria-label={muted ? "取消静音" : "静音"} aria-pressed={muted} onClick={onMute}>{muted ? <IVolMute size={20}/> : <IVol size={20}/>}<span>{muted ? "已静音" : "有声"}</span></button>}
-        {onRotate && <button disabled={rotating} aria-busy={rotating} onClick={onRotate}><IRotate size={20}/><span>{landscape ? "竖屏" : "横屏"}</span></button>}
+        {onRotate && <button type="button" aria-label={rotateLabel} disabled={rotating} aria-busy={rotating} onClick={onRotate}><IRotate size={20} className={landscape ? undefined : "rotate-90"}/><span>{rotateLabel}</span></button>}
         {!fullscreen && <button aria-label="全屏" onClick={onFullscreen}><IExpand size={20}/><span>全屏</span></button>}
         <button aria-label="更多" onClick={onMore}><IMore size={22}/><span>更多</span></button>
         </div>

@@ -138,6 +138,10 @@ if (!process.argv.includes('--logic-only')) {
   tree.props.onKeyDownCapture();tree=c.render();assert.equal(busy.at(-1),true);
   tree.props.onBlurCapture({currentTarget:{contains:()=>false},relatedTarget:null});tree=c.render();assert.equal(busy.at(-1),false);
   props={...props,seekEnabled:false};tree=c.render();assert.equal(find('快进 10 秒').props.disabled,true);assert.equal(find('播放进度').props.disabled,true);
+  props={...props,onRotate:()=>calls.push('rotate'),landscape:false};tree=c.render();
+  assert.ok(find('横屏'));assert.equal(find('竖屏'),undefined);
+  props={...props,landscape:true};tree=c.render();
+  assert.equal(find('横屏'),undefined);find('竖屏').props.onClick();assert.equal(calls.at(-1),'rotate');
   props={...props,failed:true};tree=c.render();assert.equal(find('播放进度'),undefined);assert.equal(find('快进 10 秒'),undefined);
   props={...props,failed:false,visible:false};tree=c.render();assert.equal(tree.props.inert,true);assert.equal(tree.props['aria-hidden'],true);
   let stopped=0;for(const name of ['onPointerDown','onPointerMove','onPointerUp','onTouchStart','onTouchMove','onTouchEnd','onClick']) tree.props[name]({stopPropagation(){stopped++;}});assert.equal(stopped,7);
@@ -145,6 +149,7 @@ if (!process.argv.includes('--logic-only')) {
   c.unmount();
   const feed=ts.transpileModule(await fs.readFile('src/components/Feed.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});assert.equal(feed.diagnostics.length,0);
   const f=harness(), feedExports={}, mediaCalls=[], rotationCalls=[];
+  let rejectRotation=false;
   const viewportListeners=new Map();
   f.window.addEventListener=(name, listener)=>viewportListeners.set(name, listener);
   f.window.removeEventListener=(name, listener)=>{if(viewportListeners.get(name)===listener)viewportListeners.delete(name);};
@@ -165,7 +170,8 @@ if (!process.argv.includes('--logic-only')) {
     if(name.endsWith('store'))return {useStore:()=>appStore};
     if(name.endsWith('usePlayerControlsVisibility'))return {usePlayerControlsVisibility};
     if(name.endsWith('playerSeek'))return seekModule;
-    if(name.endsWith('orientation'))return {setMobileOrientation:async value=>rotationCalls.push(value)};
+    if(name==='@tauri-apps/api/core')return {isTauri:()=>true};
+    if(name.endsWith('orientation'))return {setMobileOrientation:async value=>{rotationCalls.push(value);if(rejectRotation)throw new Error('系统拒绝旋转');}};
     if(name.endsWith('back'))return {registerBackHandler:()=>()=>{}};
     if(name.endsWith('useVerticalSwipe'))return {useVerticalSwipe:()=>({offset:0,locked:{current:false},cancel(){},move(){},finish(){}})};
     if(name.endsWith('format'))return {fmtTime:String};
@@ -220,12 +226,22 @@ if (!process.argv.includes('--logic-only')) {
   const rotate=ofType('PlayerControls').props.onRotate;
   const pending=rotate();void rotate();feedTree=f.render();
   assert.equal(ofType('PlayerControls').props.rotating,true);
-  await pending;
+  await pending;feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.landscape,true,'confirmed iOS rotation updates before resize');
+  viewportListeners.get('resize')();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.landscape,true,'old viewport size must not reset the label');
   f.window.innerWidth=844;f.window.innerHeight=390;viewportListeners.get('resize')();feedTree=f.render();
-  assert.equal(ofType('PlayerControls').props.landscape,true);
   assert.equal(ofType('PlayerControls').props.fullscreen,false);
-  await ofType('PlayerControls').props.onRotate();
+  await ofType('PlayerControls').props.onRotate();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.landscape,false);
   assert.deepEqual(rotationCalls,[true,false]);
+
+  f.window.innerWidth=390;f.window.innerHeight=844;viewportListeners.get('orientationchange')();feedTree=f.render();
+  rejectRotation=true;
+  await ofType('PlayerControls').props.onRotate();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.landscape,false,'failed rotation keeps the label');
+  f.window.innerWidth=844;f.window.innerHeight=390;viewportListeners.get('resize')();feedTree=f.render();
+  assert.equal(ofType('PlayerControls').props.landscape,true,'manual rotation also updates the label');
 
   feedProps={...feedProps,error:'此片源提供的是 H.264 High 10 视频'};
   ofType('VideoSurface').props.onError();feedTree=f.render();
