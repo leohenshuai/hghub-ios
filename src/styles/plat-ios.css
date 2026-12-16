@@ -450,6 +450,9 @@ html.theme-light .hg-sp-row input { border-color: rgba(0,0,0,.3); }
   outline: none;
   -webkit-tap-highlight-color: transparent;
 }
+.plat-ios .mode-full .hg-full-mobile-controls .desktop-seek:focus-within {
+  outline: none;
+}
 .plat-ios .hg-player-ui input[type="range"]:focus-visible::-webkit-slider-thumb {
   opacity: 1;
   box-shadow: 0 0 0 3px rgba(255,255,255,.35);
