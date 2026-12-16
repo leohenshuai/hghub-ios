@@ -442,3 +442,18 @@ html.theme-light .plat-ios .hpp-segmented button[aria-pressed=true] { background
 .hpp-source-picker.hg-sp .hg-sp-foot button { min-height: 44px; padding: 0 18px !important; font-size: 15px; font-weight: 650; white-space: nowrap; }
 html.theme-light .hg-sp-x { background: rgba(0,0,0,.07); }
 html.theme-light .hg-sp-row input { border-color: rgba(0,0,0,.3); }
+
+/* iOS range focus rings outline the whole hit area, not the visible track.
+   Keep focus/keyboard seeking; show its focus cue on the thumb/track instead. */
+.plat-ios .hg-player-ui input[type="range"],
+.plat-ios .hg-player-ui input[type="range"]:focus {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.plat-ios .hg-player-ui input[type="range"]:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgba(255,255,255,.35);
+}
+.plat-ios .hg-player-ui .desktop-seek:has(> input:focus-visible) .desktop-seek-track {
+  box-shadow: 0 0 0 2px rgba(255,255,255,.35);
+}
