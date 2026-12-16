@@ -12,7 +12,7 @@ export interface VideoHandle {
   rate: (rate: number) => void; mute: (muted: boolean) => void; volume: (volume: number) => void;
 }
 interface Props {
-  media: PreparedMedia; position: number; active: boolean; autoPlay?: boolean;
+  media: PreparedMedia; position: number; active: boolean; autoPlay?: boolean; nativeAutoplay?: boolean;
   poster?: string; muted: boolean; volume: number; rate: number; fit: "contain" | "cover";
   scale: number; panX: number; panY: number; isGesturing: boolean;
   onClick: () => void; onTime: (t: number) => void; onDuration: (d: number) => void;
@@ -91,7 +91,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
   const dimensions=()=>{const v=ref.current!;if(Number.isFinite(v.duration))latest.current.onDuration(v.duration);if(v.videoWidth)latest.current.onSize(v.videoWidth,v.videoHeight);};
   const buffered=(v:HTMLVideoElement)=>{props.onBuffered(v.duration&&v.buffered.length?v.buffered.end(v.buffered.length-1)/v.duration:0);let ahead=0;for(let i=0;i<v.buffered.length;i++)if(v.buffered.start(i)<=v.currentTime+.1&&v.buffered.end(i)>v.currentTime)ahead=v.buffered.end(i)-v.currentTime;props.onBuffer?.(ahead);};
   return <div className="absolute inset-0 overflow-hidden" onClick={props.onClick}>
-    <video ref={ref} playsInline preload="auto" autoPlay={props.autoPlay && props.active} crossOrigin="anonymous" poster={props.poster} className="w-full h-full"
+    <video ref={ref} playsInline preload="auto" autoPlay={props.nativeAutoplay !== false && props.autoPlay && props.active} crossOrigin="anonymous" poster={props.poster} className="w-full h-full"
       style={{objectFit:props.fit,transform:`translate(${props.panX}px, ${props.panY}px) scale(${props.scale})`,transition:props.isGesturing?"none":"transform .18s ease"}}
       onLoadedMetadata={dimensions} onLoadedData={dimensions} onTimeUpdate={e=>{props.onTime(e.currentTarget.currentTime);buffered(e.currentTarget);}}
       onProgress={e=>buffered(e.currentTarget)}
@@ -102,3 +102,4 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
     </video>
   </div>;
 });
+

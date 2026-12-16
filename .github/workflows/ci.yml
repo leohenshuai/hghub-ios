@@ -39,10 +39,18 @@ jobs:
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
           status=0
-          for test in app-updates next-episode playback-state media-capabilities diagnostic-transfer feed-source-mix library-cover-batches; do
+          for test in app-updates next-episode playback-state media-capabilities diagnostic-transfer diagnostic-history web-login-manual orientation player-controls feed-source-mix library-cover-batches; do
             node "scripts/test-$test.mjs" || status=1
           done
           exit "$status"
+
+      - name: 文档构建与链接检查
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        env:
+          PYTHON: python3
+        run: |
+          pnpm docs:build
+          pnpm docs:test
 
       # 工具链版本与 Cargo.toml 的 rust-version = "1.90" 对齐，不再用浮动 stable
       - uses: dtolnay/rust-toolchain@master

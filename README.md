@@ -20,15 +20,17 @@ HGhub 将浏览、搜索、播放和个人片库放在同一个应用中。通�
 
 ## 关于本仓库（iOS fork）
 
-本仓库是 [HGhub 上游项目（Minireel/HGhub）](https://github.com/Minireel/HGhub) 的 iOS 适配 fork。与上游的区别只有一个：通过 GitHub Actions 构建**未签名 IPA** 并发布到本仓的 [Releases](https://github.com/leohenshuai/hghub-ios/releases)，供 iOS 设备侧载安装。播放器、插件协议与功能与上游一致，应用内更新检查也只指向本仓的 Release。
+本仓库基于 [HGhub 上游项目（Minireel/HGhub）](https://github.com/Minireel/HGhub)，维护 iOS 未签名 IPA 构建、网页登录、屏幕方向和界面适配。播放器与 HPP 插件核心沿用上游设计；本分支的支持范围以[支持状态](docs/developers/status.md)和 [iOS 验收记录](docs/IOS_VALIDATION.md)为准。应用内更新检查指向本仓的 GitHub Release，不会发现 Actions 测试产物。
 
 ### iOS 侧载安装
 
-1. 从本仓 [Releases](https://github.com/leohenshuai/hghub-ios/releases) 下载最新的 IPA 文件。
-2. IPA 未签名，需重签后安装，任选其一：
+1. 优先从本仓 [Releases](https://github.com/leohenshuai/hghub-ios/releases) 下载已发布 IPA；若尚无 Release，可登录 GitHub，在 [iOS Unsigned](https://github.com/leohenshuai/hghub-ios/actions/workflows/ios-only.yml) 的成功运行中下载 `ios` artifact，解压取得 IPA。PR 测试包位于 [iOS Validation](https://github.com/leohenshuai/hghub-ios/actions/workflows/ios-validation.yml)，产物名称包含提交 SHA；artifact 有保留期限，不等同正式发布。
+2. IPA 未签名，根据设备已有的安装环境任选其一：
    - **TrollStore**：直接导入 IPA 安装。
    - **AltStore / Sideloadly**：用自己的 Apple ID 重签后安装。
 3. 打开应用后，按下方“开始使用”导入插件即可。
+
+构建成功只证明编译与打包通过。iPhone 真机上的播放、登录、横竖屏和后台恢复应按 [iOS 验收清单](docs/IOS_VALIDATION.md)逐项记录。
 
 ## 核心体验
 

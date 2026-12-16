@@ -2,7 +2,7 @@
 
 本页记录 `main` 分支对 HPP `1.0.0-dev` 的支持情况。2026-11-18 已更新 Windows 与 Android 的网页登录验收结果。
 
-iOS 验证边界：本 fork 的 iOS 构建（未签名 IPA）未纳入本页的验证范围，尚无真机验收记录。下表 Windows 与 Android 的验证结果只能作参照，不视为 iOS 已验收。
+iOS 验证边界：提交 `a9fd3f8` 的 [CI](https://github.com/leohenshuai/hghub-ios/actions/runs/48012804464) 与 [未签名 IPA 构建](https://github.com/leohenshuai/hghub-ios/actions/runs/48012829586)已通过，证明该提交的编译与打包成功。新增改动须以对应提交的运行结果为准。尚无真机验收通过记录；下表 Windows 与 Android 的验证结果只能作参照，不视为 iOS 已验收。设备与逐项结果见本分支的 [iOS 验收记录](https://github.com/leohenshuai/hghub-ios/blob/main/docs/IOS_VALIDATION.md)。
 
 | 范围 | 当前状态 | 验证边界 |
 | --- | --- | --- |
@@ -29,6 +29,6 @@ iOS 验证边界：本 fork 的 iOS 构建（未签名 IPA）未纳入本页的�
 
 Windows 与 Android 的原生测试均覆盖同源 Cookie 和 localStorage。API 35 / WebView 110 在独立登录进程内使用新数据目录，通过主视图与连续两次登录的隔离测试。客户端按原生能力声明 `webview`。当前适配器要求 Windows WebView2 88 及以上，或 Android 28 及以上并支持 `GET_COOKIE_INFO`。
 
-iOS 新增源码级手动完成契约 `webview.manual-completion` / `doneWhen.manual: true`，默认自动完成兼容旧插件。手动模式及用户表单 `ui.submit` 入口已贯通，临时窗口不继承宿主已有 Cookie，用户需要重新网页登录。仅已运行 Node JS/静态契约检查；Rust 编译、原生状态机执行及真机流程尚未验证，不能引用 Windows/Android 的既有验收作为本模式证据。
+iOS 新增源码级手动完成契约 `webview.manual-completion` / `doneWhen.manual: true`，默认自动完成兼容旧插件。手动模式及用户表单 `ui.submit` 入口已贯通，临时窗口不继承宿主已有 Cookie，用户需要重新网页登录。上述基线提交已完成 iOS 编译；Node JS/静态契约检查不等于原生 WebKit 状态机执行或真机流程验收，不能引用 Windows/Android 的既有验收作为本模式证据。CI 运行 JS/静态契约检查，iOS Validation 另运行应用层 Rust 登录逻辑测试并构建测试 IPA；这些检查仍不能替代设备验收。
 
 细节见[实现说明](../plugin-protocol/IMPLEMENTATION.md)。

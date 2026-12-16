@@ -491,7 +491,7 @@ input[type="range"].hg-range::-webkit-slider-thumb { -webkit-appearance: none; w
 .player-root { background: #15181d; }
 
 /* —— 移动端沉浸全屏：固定铺满全屏视口，脱离外层滚动容器 scrollTop 影响 —— */
-.fs-immersive {
+.hg-swipe-viewport.fs-immersive {
   position: fixed;
   inset: 0;
   width: 100vw; height: 100vh;
@@ -548,4 +548,5 @@ html.theme-light .article-body { color: rgba(20,24,30,.82); }
 .hg-tabbar button:focus-visible,
 .hg-player-ui button:focus,
 .hg-player-ui button:focus-visible { outline: none; }
+
 

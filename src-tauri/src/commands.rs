@@ -12,7 +12,13 @@ pub async fn set_orientation(landscape: bool, plugin: tauri::State<'_, Orientati
         .map_err(|error| error.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn set_orientation(window: tauri::WebviewWindow, landscape: bool) -> Result<(), String> {
+    crate::ios_orientation::set_orientation(window, landscape).await
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub fn set_orientation(landscape: bool) -> Result<(), String> {
     let _ = landscape;
