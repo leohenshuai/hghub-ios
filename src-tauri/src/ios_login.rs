@@ -10,6 +10,15 @@ fn same_origin(start: &str, page: &str) -> bool {
     }
 }
 
+// The first-party restriction applies to the page itself. Embedded frames (e.g. a
+// site's human-verification widget) load like in any browser so the user can
+// complete them; they never change the page or cookie origin that is accepted.
+fn allowed_navigation(start: &str, url: &str, main_frame: bool) -> bool {
+    if main_frame { return same_origin(start, url); }
+    matches!(url, "about:blank" | "about:srcdoc")
+        || parse_target(url).is_ok_and(|url| url.scheme() == "https")
+}
+
 fn valid_request(request: &LoginRequest) -> bool {
     same_origin(&request.url, &request.url)
         && (1..=600).contains(&request.timeout_sec)
@@ -402,13 +411,14 @@ mod native {
         let allowed = start.is_some_and(|start| {
             if action.is_null() { return false; }
             let frame: *mut AnyObject = msg_send![action, targetFrame];
-            // Reject new windows, external schemes and all cross-origin form/link navigations.
+            // Reject new windows, external schemes and cross-origin page navigations.
             if frame.is_null() { return false; }
+            let main_frame: bool = msg_send![frame, isMainFrame];
             let request: *mut AnyObject = msg_send![action, request];
             if request.is_null() { return false; }
             let url: *mut AnyObject = msg_send![request, URL];
             if url.is_null() { return false; }
-            text(msg_send![url, absoluteString]).is_ok_and(|url| same_origin(&start, &url))
+            text(msg_send![url, absoluteString]).is_ok_and(|url| allowed_navigation(&start, &url, main_frame))
         });
         decision.call((if allowed { 1 } else { 0 },));
     }
@@ -419,11 +429,12 @@ mod native {
             if response.is_null() { return false; }
             let display: bool = msg_send![response, canShowMIMEType];
             if !display { return false; } // No downloads in the authentication sheet.
+            let main_frame: bool = msg_send![response, isForMainFrame];
             let response: *mut AnyObject = msg_send![response, response];
             if response.is_null() { return false; }
             let url: *mut AnyObject = msg_send![response, URL];
             if url.is_null() { return false; }
-            text(msg_send![url, absoluteString]).is_ok_and(|url| same_origin(&start, &url))
+            text(msg_send![url, absoluteString]).is_ok_and(|url| allowed_navigation(&start, &url, main_frame))
         });
         decision.call((if allowed { 1 } else { 0 },));
     }
@@ -603,6 +614,18 @@ mod tests {
             "https://example.com/index.php", "https://www.example.com.evil.test/index.php",
             "https://user:secret@www.example.com/index.php", "javascript:alert(1)", "tauri://localhost"] {
             assert!(!same_origin(start, bad));
+        }
+    }
+    #[test]
+    fn only_embedded_frames_may_be_cross_origin() {
+        let start = "https://www.example.com/login.php";
+        let widget = "https://challenges.example.net/widget";
+        assert!(!allowed_navigation(start, widget, true));
+        assert!(allowed_navigation(start, widget, false));
+        assert!(allowed_navigation(start, "about:blank", false));
+        assert!(!allowed_navigation(start, "about:blank", true));
+        for bad in ["http://challenges.example.net/widget", "tauri://localhost", "javascript:alert(1)"] {
+            assert!(!allowed_navigation(start, bad, false));
         }
     }
     #[test]
