@@ -1,23 +1,57 @@
 import { IPlayF } from "../icons";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ImageRef, MediaItem } from "./protocol";
 import { pluginCommand, releaseMedia } from "./client";
 
+type ImageBatch = { keys: string[]; sessionId?: string; urls?: string[] };
+
 export function useAssetUrls(pluginId: string, assets: ImageRef[]) {
-  const [urls,setUrls]=useState<string[]>([]);
-  const encoded=JSON.stringify(assets);
-  useEffect(()=>{
-    let disposed=false;const sessions:string[]=[];setUrls([]);
-    if(assets.length) void (async()=>{
-      const result:string[]=[];
-      for(let start=0;start<assets.length;start+=200){
-        const r=await pluginCommand<{sessionId:string;urls:string[]}>("assets.prepare",{id:pluginId,assets:assets.slice(start,start+200)});
-        if(disposed){releaseMedia(r.sessionId);return;}sessions.push(r.sessionId);result.push(...r.urls);
+  const batches = useRef(new Set<ImageBatch>());
+  const [ready, setReady] = useState(() => new Map<string, string>());
+  const encoded = JSON.stringify(assets);
+  const keys = useMemo(() => assets.map(asset => JSON.stringify([pluginId, asset])), [pluginId, encoded]);
+
+  useEffect(() => () => {
+    for (const batch of batches.current) if (batch.sessionId) releaseMedia(batch.sessionId);
+    batches.current.clear();
+  }, []);
+
+  useEffect(() => {
+    const active = batches.current;
+    const missing = new Map(keys.map((key, i) => [key, assets[i]]));
+    const publish = () => {
+      const urls = new Map<string, string>();
+      for (const batch of active) batch.urls?.forEach((url, i) => urls.set(batch.keys[i], url));
+      setReady(urls);
+    };
+    // A session owns its whole batch. Keep it (even in flight) while any cover is still visible.
+    let removed = false;
+    for (const batch of active) {
+      if (batch.keys.some(key => missing.has(key))) {
+        for (const key of batch.keys) missing.delete(key);
+      } else {
+        active.delete(batch);
+        if (batch.sessionId) { releaseMedia(batch.sessionId); removed = true; }
       }
-      if(!disposed)setUrls(result);
-    })().catch(()=>{for(const id of sessions)releaseMedia(id);});
-    return ()=>{disposed=true;for(const id of sessions)releaseMedia(id);};
-  },[pluginId,encoded]);return urls;
+    }
+    if (removed) publish();
+    const entries = [...missing];
+    for (let start = 0; start < entries.length; start += 200) {
+      const slice = entries.slice(start, start + 200);
+      const batch: ImageBatch = { keys: slice.map(([key]) => key) };
+      active.add(batch);
+      void pluginCommand<{sessionId: string; urls: string[]}>("assets.prepare", {
+        id: pluginId, assets: slice.map(([, asset]) => asset),
+      }).then(result => {
+        if (!active.has(batch)) { releaseMedia(result.sessionId); return; }
+        batch.sessionId = result.sessionId;
+        batch.urls = result.urls;
+        publish();
+      }, () => active.delete(batch));
+    }
+  }, [keys]);
+
+  return useMemo(() => keys.map(key => ready.get(key) ?? ""), [keys, ready]);
 }
 export default function MediaCards({ pluginId, items, open, landscape=false }: {pluginId:string;items:MediaItem[];open:(item:MediaItem)=>void;landscape?:boolean}) {
   const assets=items.flatMap(i=>(landscape?i.backdrop||i.cover:i.cover)?[landscape?i.backdrop||i.cover!:i.cover!]:[]);

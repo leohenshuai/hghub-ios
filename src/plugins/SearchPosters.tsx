@@ -17,7 +17,7 @@ function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; po
     return <button key={v.id} onClick={() => open(group)} style={{ order: index }}
       className="legacy-search-poster relative w-full overflow-hidden text-left bg-s1 elev-1 pressable block rounded-(--r-sm)">
       <div className="relative aspect-[3/4] overflow-hidden bg-s2 rounded-(--r-sm)">
-      {cover ? <img src={cover} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" onError={e => { e.currentTarget.style.visibility = "hidden"; }}/>
+      {cover ? <img key={cover} src={cover} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" onError={e => { e.currentTarget.style.visibility = "hidden"; }}/>
         : <span className="absolute inset-0 grid place-items-center text-mut text-3xl">{v.title.slice(0, 2)}</span>}
 
       {badge && <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-bold brand-grad elev-1">{badge}</span>}

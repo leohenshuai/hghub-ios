@@ -1,0 +1,41 @@
+.refined-search .search-refinements:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--p-mut);
+}
+.search-refinements > button, .search-refinements summary, .search-issues button {
+  padding: 8px 0;
+  cursor: pointer;
+}
+.search-refinements > button, .search-issues button { color: var(--p-primary); }
+.search-refinements details { margin-left: auto; }
+.search-refinements details[open] { flex-basis: 100%; min-width: 0; }
+.search-issues {
+  font-size: 12px;
+  max-height: 32vh;
+  overflow-y: auto;
+}
+.search-issues section {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding-block: 4px;
+}
+.search-issues section .hpp-error { flex: 1; min-width: 0; margin: 0; padding: 8px; }
+.search-issues button { max-width: 42%; overflow-wrap: anywhere; }
+.refined-search .refined-results-toolbar > [aria-live] {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.refined-search .search-pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
+.refined-search .search-pagination .hpp-more { margin: 0; padding: 10px 0; overflow-wrap: anywhere; }
+.refined-search .search-pagination section:has(.hpp-more:disabled) { display: none; }
+
+.hpp-category-failures{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
+.hpp-category-failures button{align-self:flex-start}

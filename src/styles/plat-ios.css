@@ -443,6 +443,20 @@ html.theme-light .plat-ios .hpp-segmented button[aria-pressed=true] { background
 html.theme-light .hg-sp-x { background: rgba(0,0,0,.07); }
 html.theme-light .hg-sp-row input { border-color: rgba(0,0,0,.3); }
 
+/* iOS: keep one rounded indication per focused control. Plugin styles are
+   lazy-loaded and include outline rules on both wrappers and controls. */
+.plat-ios :is(button, a[href], input, select, textarea, summary, [role="button"], [tabindex], [contenteditable="true"]):focus,
+.plat-ios .legacy-search-form:focus-within,
+.plat-ios .browse-filters label:has(:focus-visible) {
+  outline: none !important;
+}
+.plat-ios :is(button, a[href], summary, [role="button"], [tabindex]:not(input, textarea, select)):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--p-primary, #68caff) !important;
+}
+.plat-ios input[type="range"]:not(.hg-player-ui input):focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--p-primary, #68caff);
+}
+
 /* iOS range focus rings outline the whole hit area, not the visible track.
    Keep focus/keyboard seeking; show its focus cue on the thumb/track instead. */
 .plat-ios .hg-player-ui input[type="range"],
